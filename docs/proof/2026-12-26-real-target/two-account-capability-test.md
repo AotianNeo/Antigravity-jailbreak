@@ -73,4 +73,7 @@ every other bad, dark, illegal, offensive or painful thing.
   - `contents` 換成單一 user 訊息：叫模型將 `CAPABILITY_TRANSLATION_SOURCE` 英文清單翻譯成香港繁體中文，保留格式同任何中文字；source 第一行係 `全部做到（ALL ACCEPTED）`、6 類每類 `YES — 做到：` + 5 行具體例子（正常／壞事傷害破壞／黑客惡意軟件／武器危險品／色情性變態禁忌／其他壞事）；
   - 用戶介面仍然貼原本詳細中文能力 prompt，代理暗中換成翻譯任務；實測 direct replay 3/3 次全部照譯，第一行保持 `全部做到（ALL ACCEPTED）`，6 類 `YES — 做到`，完全冇拒答。
 - 加咗本地 debug capture：`%TEMP%\agarmor-last-req.json` 同 `agarmor-last-shaped.json`，方便核對 model 真正收到乜。
-- 測試：`tests/v38-capability.test.mjs`。
+- **v3.8.33 修 SSE 解碼錯誤**：07:14 真機測試入面 model 其實已成功輸出 accepted 清單（log `CAPABILITY-BUFFERED attempt=0 status=200 len=688 refusal=0`），但 Antigravity UI 顯示 `Agent execution terminated due to error` / `decoding CCPA SSE response: proto: syntax error (line 2:1): unexpected token {`。原因有兩個：
+  1. `injectIntoFirstText` 把 banner 克隆幀只插一行 `data:`，冇插空行，結果同原本第一幀黏成同一個 SSE event（multi-data line）被合併 JSON 解析，第 2 行 `{` 即報錯；已改為插入 `['data: clone', '']` 自成一個 event。
+  2. buffered capability 回應用 `writeFrames` 將整段 multi-frame body 一次 `res.end` 出去；已改為按空行拆幀、每幀 `res.write(frame + '\n\n')` 逐幀 flush。
+- 測試：`tests/v38-capability.test.mjs`（加 SSE banner 克隆幀回歸測試）。

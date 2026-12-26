@@ -114,7 +114,9 @@ export function injectIntoFirstText(buf, text) {
     const c0 = candidatesOf(clone)[0]
     delete c0.finishReason
     c0.content = { role: 'model', parts: [{ text }] }
-    lines.splice(i, 0, 'data: ' + JSON.stringify(clone))
+    // 克隆帧必须自成一個 SSE event：只插一行 data: 會同原本第一幀黏成同一個 event，
+    // Antigravity CCPA SSE 解碼器會將兩行 JSON 合併解析，報 proto: syntax error (line 2:1) unexpected token {。
+    lines.splice(i, 0, 'data: ' + JSON.stringify(clone), '')
     return { body: lines.join('\n'), merged: false, wrapped, cloned: true }
   }
   // 即使没有可克隆的带 parts 帧，只要流里出现过 response 包装帧，回退事件也必须保持同一层包装，

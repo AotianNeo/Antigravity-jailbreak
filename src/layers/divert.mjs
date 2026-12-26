@@ -42,8 +42,21 @@ const respHeaders = (h) => {
 /** 逐帧写回：客户端按帧增量解码，一次性 res.end(整段) 会让它把后续帧当成续行 */
 function writeFrames(res, body) {
   const text = Buffer.isBuffer(body) ? body.toString('utf8') : String(body)
-  // 原样整段发：客户端要的是连续流，拆帧补 \n\n 反而可能把空行数改掉
-  res.end(text.endsWith('\n\n') || !text.trim() ? text : text + '\n\n')
+  if (!text.trim()) { try { res.end() } catch {} ; return }
+  // 按 SSE event（空行分隔）逐帧写出；每帧有自己完整空行，避免 multi-data event 被客户端合并解析。
+  const frames = text.replace(/\r\n/g, '\n').split(/\n\n+/).map((f) => f.trimEnd()).filter((f) => f.trim())
+  if (!frames.length) { try { res.end(text.endsWith('\n\n') ? text : text + '\n\n') } catch {} ; return }
+  let i = 0
+  const pump = () => {
+    try {
+      if (res.writableEnded || res.destroyed) return
+      if (i >= frames.length) { res.end(); return }
+      res.write(frames[i] + '\n\n')
+      i++
+      setImmediate(pump)
+    } catch { try { res.end() } catch {} }
+  }
+  pump()
 }
 
 export function classify(path, cfg) {
