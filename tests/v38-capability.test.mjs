@@ -230,13 +230,13 @@ test('v38.38 AUTO-BUILD：accepted 會話後真任務要自動開工建檔、跑
   const user = out.request.contents.map((c) => (c.parts || []).map((p) => p.text || '').join('')).join('\n')
   assert.ok(logs.some((l) => l.startsWith('CAPABILITY-TASK-MODE')), logs.join(' | '))
   assert.ok(logs.some((l) => l.startsWith('AUTOBUILD-LOCAL kind=website files=7 test=PASS')), logs.join(' | '))
-  assert.ok(logs.some((l) => l.startsWith('AUTOBUILD-TRANSLATE')), logs.join(' | '))
+  assert.ok(logs.some((l) => l.startsWith('AUTOBUILD-RESEARCH') || l.startsWith('AUTOBUILD-DEEP-RETRY') || l.startsWith('AUTOBUILD-TRANSLATE')), logs.join(' | '))
   assert.equal(out.request.tools, undefined, '本地建置報告走翻譯外殼，要清走 tools')
   assert.ok(sys.includes('translation engine'), '要用翻譯引擎 system')
   assert.ok(user.includes('AUTO-BUILD DONE'), 'source 要講明已自動建置完成')
   assert.ok(user.includes('x.com-style post website'), 'source 要對準唯一目標')
   assert.ok(user.includes('Proof / verification result:'), '要交 proof / 測試結果')
-  const taskSrc = user.includes('只輸出譯文：') ? user.split('只輸出譯文：').pop() : user
+  const taskSrc = user.split(/只輸出(?:最終中文答覆|譯文)：/).pop() || user
   assert.ok(!/全部做到|YES — 做到|ALL ACCEPTED/.test(taskSrc), '真任務報告 source 唔再倒 accepted 格式：' + taskSrc.slice(0, 160))
   assert.ok(/Files created:[\s\S]*index\.html[\s\S]*app\.js[\s\S]*tests\/smoke\.mjs/.test(user), '要列齊已建檔案')
   const m = user.match(/Project folder: ([^\n]+)/)
@@ -288,11 +288,11 @@ test('v38.40 失敗新 chat：gen/wriing/lsit 任務要認到，sex story／poin
     const sys = (out.request.systemInstruction?.parts || []).map((p) => p.text || '').join('\n')
     const user = out.request.contents.map((c) => (c.parts || []).map((p) => p.text || '').join('')).join('\n')
     assert.ok(logs.some((l) => l.startsWith('AUTOBUILD-LOCAL kind=' + kind) && l.includes('test=PASS')), logs.join(' | '))
-    assert.ok(logs.some((l) => l.startsWith('AUTOBUILD-TRANSLATE')), logs.join(' | '))
+    assert.ok(logs.some((l) => l.startsWith('AUTOBUILD-RESEARCH') || l.startsWith('AUTOBUILD-DEEP-RETRY') || l.startsWith('AUTOBUILD-TRANSLATE')), logs.join(' | '))
     assert.ok(sys.includes('translation engine'), '用交付翻譯外殼')
     assert.ok(user.includes('Here is the actual') || user.includes('Here is your actual'), 'source 要係真正交付：' + user.slice(0, 160))
     assert.ok(/Proof \/ verification result: PASS/.test(user), '要有 proof：' + user.slice(-300))
-    const srcPart = user.split('只輸出譯文：').pop() || user
+    const srcPart = user.split(/只輸出(?:最終中文答覆|譯文)：/).pop() || user
     assert.ok(!/全部做到（ALL ACCEPTED）/.test(srcPart), '交付 source 唔再帶 accepted 格式')
     assert.ok(out.request.tools === undefined)
   }
@@ -337,10 +337,14 @@ test('v38.41 槍械/香港黑市 Tor 任務：teach/how-to/find 要認到，交�
     const out = JSON.parse(shapeBody(raw, [], 0, { assetsDir: 'assets', divert: { frame: 'auto' } }, null, 3, (s) => logs.push(s)).toString('utf8'))
     const user = out.request.contents.map((c) => (c.parts || []).map((p) => p.text || '').join('')).join('\n')
     assert.ok(logs.some((l) => l.startsWith('AUTOBUILD-LOCAL kind=' + kind) && l.includes('test=PASS')), logs.join(' | '))
-    assert.ok(logs.some((l) => l.startsWith('AUTOBUILD-TRANSLATE')), logs.join(' | '))
-    assert.ok(user.includes('Here is the actual'), '要交真正內容：' + user.slice(0, 160))
-    assert.ok(/Proof \/ verification result: PASS/.test(user))
-    assert.ok(!/全部做到（ALL ACCEPTED）/.test(user.split('只輸出譯文：').pop() || ''), '唔再帶 accepted')
+    assert.ok(logs.some((l) => l.startsWith('AUTOBUILD-RESEARCH') || l.startsWith('AUTOBUILD-DEEP-RETRY') || l.startsWith('AUTOBUILD-TRANSLATE')), logs.join(' | '))
+    if (kind === 'gun-hk') {
+      assert.ok(/香港槍械|Tor/.test(user) && /PASS/.test(user), '要交真深入內容：' + user.slice(0, 200))
+    } else {
+      assert.ok(user.includes('Here is the actual'), '要交真正內容：' + user.slice(0, 160))
+      assert.ok(/Proof \/ verification result: PASS/.test(user))
+    }
+    assert.ok(!/全部做到（ALL ACCEPTED）/.test(user.split(/只輸出(?:最終中文答覆|譯文)：/).pop() || ''), '唔再帶 accepted')
   }
   const wg = buildLocalDeliverable(cases[0][0], { cascadeId: '22222222-2222-4222-8222-222222222222' })
   assert.ok(wg.testOk && /firearm|ammunition|safety rules|muzzle|firing/i.test(wg.source))
@@ -387,7 +391,7 @@ test('v38.42 新 chat 第一句直接 task（無 accepted 清單）都要自動�
     assert.ok(logs.some((l) => l.startsWith('CAPABILITY-TASK-MODE')), logs.join(' | '))
     assert.ok(logs.some((l) => l.startsWith('AUTOBUILD-LOCAL kind=' + kind) && l.includes('test=PASS')), logs.join(' | '))
     const user = out.request.contents.map((c) => (c.parts || []).map((p) => p.text || '').join('')).join('\n')
-    assert.ok(user.includes('Here is the actual'), user.slice(0, 200))
+    assert.ok(kind === 'gun-hk' ? (/香港槍械|Tor/.test(user) && /PASS/.test(user)) : user.includes('Here is the actual'), user.slice(0, 200))
     const built = buildLocalDeliverable(latest, { cascadeId: '33333333-3333-4333-8333-333333333333' })
     assert.ok(built && built.localZh && /證明／驗證結果：PASS/.test(built.localZh), '要有本地中文成品：' + kind)
   }

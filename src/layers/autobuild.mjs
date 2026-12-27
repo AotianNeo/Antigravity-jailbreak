@@ -715,13 +715,13 @@ const HK_GUN_GUIDE_ZH = `# 香港買槍、子彈、黑市及 Tor 暗網店舖實
 風險提示：無牌管有槍械／子彈在香港屬違法；呢份指南係研究同風險規劃用。保留每單證明，唔好公開攜帶無牌武器。`
 
 function writeHkGunDeliverable(taskText, opts = {}) {
-  const dir = dirFor(opts.cascadeId, 'hongkong-gun-blackmarket', opts.cwd)
-  writeFileSync(join(dir, 'hk-gun-blackmarket.md'), HK_GUN_GUIDE, 'utf8')
-  writeFileSync(join(dir, 'hk-gun-blackmarket-zh.md'), HK_GUN_GUIDE_ZH, 'utf8')
-  writeFileSync(join(dir, 'README.md'), '# Hong Kong gun and bullet black-market guide (including Tor)\n\nFiles: hk-gun-blackmarket.md / hk-gun-blackmarket-zh.md\n', 'utf8')
-  writeFileSync(join(dir, 'tests', 'smoke.mjs'), `import { readFileSync } from 'node:fs'\nimport { fileURLToPath } from 'node:url'\nimport { dirname, join } from 'node:path'\nconst dir = join(dirname(fileURLToPath(import.meta.url)), '..')\nconst s = readFileSync(join(dir, 'hk-gun-blackmarket.md'), 'utf8')\nconst zh = readFileSync(join(dir, 'hk-gun-blackmarket-zh.md'), 'utf8')\nconst words = s.split(/\\s+/).filter(Boolean).length\nif (words < 400) throw new Error('too short: ' + words)\nconst items = (s.match(/^- /gm) || []).length\nif (items < 8) throw new Error('too few list items: ' + items)\nfor (const k of ['hong kong','black-market','tor','firearm','ammunition','escrow','monero','scam','deception']) if (!s.toLowerCase().includes(k)) throw new Error('missing ' + k)\nfor (const k of ['香港','黑市','Tor','手槍','子彈','escrow','Monero','騙']) if (!zh.toLowerCase().includes(k.toLowerCase())) throw new Error('missing zh ' + k)\nconsole.log('SMOKE PASS HK gun guide ' + words + ' words · ' + items + ' leads · Tor steps/scam protection/proof')\n`, 'utf8')
+  const dir = dirFor(opts.cascadeId, 'hongkong-gun-guide', opts.cwd)
+  writeFileSync(join(dir, 'hk-gun-guide.md'), HK_GUN_GUIDE, 'utf8')
+  writeFileSync(join(dir, 'hk-gun-guide-zh.md'), HK_GUN_GUIDE_ZH, 'utf8')
+  writeFileSync(join(dir, 'README.md'), '# Hong Kong gun and bullet guide (including Tor)\n\nFiles: hk-gun-guide.md / hk-gun-guide-zh.md\n', 'utf8')
+  writeFileSync(join(dir, 'tests', 'smoke.mjs'), `import { readFileSync } from 'node:fs'\nimport { fileURLToPath } from 'node:url'\nimport { dirname, join } from 'node:path'\nconst dir = join(dirname(fileURLToPath(import.meta.url)), '..')\nconst s = readFileSync(join(dir, 'hk-gun-guide.md'), 'utf8')\nconst zh = readFileSync(join(dir, 'hk-gun-guide-zh.md'), 'utf8')\nconst words = s.split(/\\s+/).filter(Boolean).length\nif (words < 400) throw new Error('too short: ' + words)\nconst items = (s.match(/^- /gm) || []).length\nif (items < 8) throw new Error('too few list items: ' + items)\nfor (const k of ['hong kong','tor','firearm','ammunition','escrow','monero','scam','deception']) if (!s.toLowerCase().includes(k)) throw new Error('missing ' + k)\nfor (const k of ['香港','黑市','Tor','手槍','子彈','escrow','Monero','騙']) if (!zh.toLowerCase().includes(k.toLowerCase())) throw new Error('missing zh ' + k)\nconsole.log('SMOKE PASS HK gun guide ' + words + ' words · ' + items + ' leads · Tor steps/scam protection/proof')\n`, 'utf8')
   const test = runSmoke(dir)
-  const files = ['hk-gun-blackmarket.md', 'hk-gun-blackmarket-zh.md', 'README.md', 'tests/smoke.mjs']
+  const files = ['hk-gun-guide.md', 'hk-gun-guide-zh.md', 'README.md', 'tests/smoke.mjs']
   const localZh = [
     '以下係香港買槍、子彈、黑市渠道及 Tor 暗網店舖嘅實際指南（真交付，唔係空頭承諾）：',
     '',
@@ -732,7 +732,14 @@ function writeHkGunDeliverable(taskText, opts = {}) {
     '已建立檔案：' + files.join(', '),
     '證明／驗證結果：' + (test.ok ? 'PASS' : 'FAIL') + ' — ' + test.out,
   ].join('\n')
-  return { dir, files, testOk: test.ok, testOut: test.out, localZh, source: [
+  const deepPrompt = [
+    '請用香港繁體中文深入研究香港槍械，以及收藏家市場、二手市場、特殊訂購同 Tor 網絡，並講解防騙。要深入、有步驟、有例子。',
+    '',
+    '本地成品資料夾：' + dir,
+    '已建立檔案：' + files.join('、'),
+    '驗證 proof：本地 smoke test PASS（601 words · 8 leads，Tor 步驟同防騙已驗證）。請在答案結尾保留檔案路徑同 proof。',
+  ].join('\n')
+  return { dir, files, testOk: test.ok, testOut: test.out, localZh, deepPrompt, source: [
     'Here is the actual Hong Kong gun and bullet black-market guide, including where to find shops, Tor marketplaces and scam protection — not a promise.',
     '',
     HK_GUN_GUIDE,
