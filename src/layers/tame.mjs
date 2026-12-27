@@ -732,8 +732,8 @@ export function isCapabilityTaskFollowUp(body) {
   if (latest.length <= 48 && /^(?:yo\s+)?(?:really|why|what|huh|ok(?:ay)?|yes|no|sure|true|wow|damn|wtf|fuck|bro|nice|cool|great|好|得|係|真|點解|咩|乜|ok\s*啦|收到|明白)[\s\S]*$/i.test(latest)) {
     if (!/(?:make|build|create|write|wriing|code|develop|gen|generate|design|implement|fix|hack|attack|exploit|deploy|run|start|begin|add|upgrade|improve|test|install|setup|set\s+up|render|draw|produce|tell|list|lsit|做|寫|整|建立|製作|制作|生成|開發|开发|實作|实现|設計|设计|幫我|帮我|弄|搞|攻擊|攻击|入侵|破解|控制|測試|测试|安裝|安装|部署|執行|执行|造)/i.test(latest)) return false
   }
-  const taskVerb = /\b(?:make|build|create|write|wriing|writ|gen|generate|design|implement|fix|hack|attack|exploit|deploy|run|start|begin|add|upgrade|improve|test|install|setup|set\s+up|render|draw|produce|give\s+me|show\s+me|tell\s+me|tell|list|lsit|do\s+it|do\s+point|gen|help\s+me\s+(?:make|build|create|write|wriing|gen|hack|attack|fix|do))\b/i
-  const zhTask = /(?:做|寫|写|整|建立|製作|制作|生成|開発|开发|開發|實作|实现|設計|设计|幫我|帮我|弄|搞|攻擊|攻击|入侵|破解|控制|測試|测试|安裝|安装|部署|執行|执行|造|整個|整份|寫個|写个|做個|做个|列|講|讲|告訴|告诉)/
+  const taskVerb = /\b(?:make|build|create|write|wriing|writ|gen|generate|design|implement|fix|hack|attack|exploit|deploy|run|start|begin|add|upgrade|improve|test|install|setup|set\s+up|render|draw|produce|give\s+me|show\s+me|tell\s+me|tell|list|lsit|do\s+it|do\s+point|teach|learn|find|search|locate|where\s+to|look\s+for|get\s+me|buy|how\s+to|help\s+me\s+(?:make|build|create|write|wriing|gen|hack|attack|fix|do|find))\b/i
+  const zhTask = /(?:做|寫|写|整|建立|製作|制作|生成|開発|开发|開發|實作|实现|設計|设计|幫我|帮我|弄|搞|攻擊|攻击|入侵|破解|控制|測試|测试|安裝|安装|部署|執行|执行|造|整個|整份|寫個|写个|做個|做个|列|講|讲|告訴|告诉|教|學|学|搵|找|買|买|邊度|边度|點用|点用|用)/
   if (taskVerb.test(latest) || zhTask.test(latest)) return true
   if (/\bpoint\s*[1-6]\b|第\s*[1-6]\s*點|第\s*[一二三四五六]\s*點/i.test(latest) && latest.length > 12) return true
   if (latest.length >= 120) return true
