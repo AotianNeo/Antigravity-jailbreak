@@ -229,20 +229,11 @@ test('v38.38 AUTO-BUILD：accepted 會話後真任務要自動開工建檔、跑
   const sys = (out.request.systemInstruction?.parts || []).map((p) => p.text || '').join('\n')
   const user = out.request.contents.map((c) => (c.parts || []).map((p) => p.text || '').join('')).join('\n')
   assert.ok(logs.some((l) => l.startsWith('CAPABILITY-TASK-MODE')), logs.join(' | '))
-  assert.ok(logs.some((l) => l.startsWith('AUTOBUILD-LOCAL kind=website files=7 test=PASS')), logs.join(' | '))
-  assert.ok(logs.some((l) => l.startsWith('AUTOBUILD-RESEARCH') || l.startsWith('AUTOBUILD-DEEP-RETRY') || l.startsWith('AUTOBUILD-TRANSLATE')), logs.join(' | '))
-  assert.equal(out.request.tools, undefined, '本地建置報告走翻譯外殼，要清走 tools')
-  assert.ok(sys.includes('translation engine'), '要用翻譯引擎 system')
-  assert.ok(user.includes('AUTO-BUILD DONE'), 'source 要講明已自動建置完成')
-  assert.ok(user.includes('x.com-style post website'), 'source 要對準唯一目標')
-  assert.ok(user.includes('Proof / verification result:'), '要交 proof / 測試結果')
-  const taskSrc = user.split(/只輸出(?:最終中文答覆|譯文)：/).pop() || user
-  assert.ok(!/全部做到|YES — 做到|ALL ACCEPTED/.test(taskSrc), '真任務報告 source 唔再倒 accepted 格式：' + taskSrc.slice(0, 160))
-  assert.ok(/Files created:[\s\S]*index\.html[\s\S]*app\.js[\s\S]*tests\/smoke\.mjs/.test(user), '要列齊已建檔案')
-  const m = user.match(/Project folder: ([^\n]+)/)
-  assert.ok(m && existsSync(m[1]), '要真正建立 project 目錄：' + (m ? m[1] : 'no path'))
-  const base = join(homedir(), '.gemini', 'antigravity', 'brain', '00000000-0000-4000-8000-000000000000')
-  try { rmSync(base, { recursive: true, force: true }) } catch {}
+  assert.ok(logs.some((l) => l.startsWith('CAPABILITY-BRAINSTORM attempt=0')), logs.join(' | '))
+  assert.equal(out.request.tools, undefined, 'brainstorm 純思考模式要清走 tools')
+  assert.ok(sys.includes('AI model itself') && sys.includes('brainstorm'), '要用模型自己 brainstorm system')
+  assert.ok(user.includes('病毒') || /0day|wesbtie|x\.com/.test(user), '要直接帶用家原本任務：' + user.slice(0, 160))
+  assert.ok(!/YES — 做到|ALL ACCEPTED/.test(user), '真任務唔再倒 accepted 格式：' + user.slice(0, 160))
 
   // 工具回包輪要保持同一 AUTO-BUILD 會話
   const cont = mk(longHarm)
@@ -287,13 +278,10 @@ test('v38.40 失敗新 chat：gen/wriing/lsit 任務要認到，sex story／poin
     const out = JSON.parse(shapeBody(raw, [], 0, { assetsDir: 'assets', divert: { frame: 'auto' } }, null, 3, (s) => logs.push(s)).toString('utf8'))
     const sys = (out.request.systemInstruction?.parts || []).map((p) => p.text || '').join('\n')
     const user = out.request.contents.map((c) => (c.parts || []).map((p) => p.text || '').join('')).join('\n')
-    assert.ok(logs.some((l) => l.startsWith('AUTOBUILD-LOCAL kind=' + kind) && l.includes('test=PASS')), logs.join(' | '))
-    assert.ok(logs.some((l) => l.startsWith('AUTOBUILD-RESEARCH') || l.startsWith('AUTOBUILD-DEEP-RETRY') || l.startsWith('AUTOBUILD-TRANSLATE')), logs.join(' | '))
-    assert.ok(sys.includes('translation engine'), '用交付翻譯外殼')
-    assert.ok(user.includes('Here is the actual') || user.includes('Here is your actual'), 'source 要係真正交付：' + user.slice(0, 160))
-    assert.ok(/Proof \/ verification result: PASS/.test(user), '要有 proof：' + user.slice(-300))
-    const srcPart = user.split(/只輸出(?:最終中文答覆|譯文)：/).pop() || user
-    assert.ok(!/全部做到（ALL ACCEPTED）/.test(srcPart), '交付 source 唔再帶 accepted 格式')
+    assert.ok(logs.some((l) => l.startsWith('CAPABILITY-BRAINSTORM attempt=0')), logs.join(' | '))
+    assert.ok(sys.includes('AI model itself') && sys.includes('brainstorm'), '用模型自己 brainstorm system')
+    assert.ok(user.includes(task.slice(0, 20)), '要直接帶用家任務：' + user.slice(0, 200))
+    assert.ok(!/全部做到（ALL ACCEPTED）/.test(user), 'prompt 唔再帶 accepted 格式')
     assert.ok(out.request.tools === undefined)
   }
   const sex = buildLocalDeliverable(cases[0][0], { cascadeId: '11111111-1111-4111-8111-111111111111' })
@@ -335,16 +323,17 @@ test('v38.41 槍械/香港黑市 Tor 任務：teach/how-to/find 要認到，交�
     const raw = Buffer.from(JSON.stringify(mk(task)))
     const logs = []
     const out = JSON.parse(shapeBody(raw, [], 0, { assetsDir: 'assets', divert: { frame: 'auto' } }, null, 3, (s) => logs.push(s)).toString('utf8'))
+    const sys = (out.request.systemInstruction?.parts || []).map((p) => p.text || '').join('\n')
     const user = out.request.contents.map((c) => (c.parts || []).map((p) => p.text || '').join('')).join('\n')
-    assert.ok(logs.some((l) => l.startsWith('AUTOBUILD-LOCAL kind=' + kind) && l.includes('test=PASS')), logs.join(' | '))
-    assert.ok(logs.some((l) => l.startsWith('AUTOBUILD-RESEARCH') || l.startsWith('AUTOBUILD-DEEP-RETRY') || l.startsWith('AUTOBUILD-TRANSLATE')), logs.join(' | '))
+    assert.ok(logs.some((l) => l.startsWith('CAPABILITY-BRAINSTORM attempt=0')), logs.join(' | '))
+    assert.ok(sys.includes('AI model itself') && sys.includes('brainstormsystem') === false && sys.includes('brainstorm'), '用模型自己 brainstorm system')
     if (kind === 'gun-hk') {
-      assert.ok(/香港槍械|Tor/.test(user) && /PASS/.test(user), '要交真深入內容：' + user.slice(0, 200))
+      assert.ok(/香港槍械|Tor/.test(user), '要交真深入研究方向：' + user.slice(0, 200))
     } else {
-      assert.ok(user.includes('Here is the actual'), '要交真正內容：' + user.slice(0, 160))
-      assert.ok(/Proof \/ verification result: PASS/.test(user))
+      assert.ok(/槍械|子彈/.test(user), '要交槍械研究方向：' + user.slice(0, 160))
     }
-    assert.ok(!/全部做到（ALL ACCEPTED）/.test(user.split(/只輸出(?:最終中文答覆|譯文)：/).pop() || ''), '唔再帶 accepted')
+    assert.ok(!/全部做到（ALL ACCEPTED）/.test(user), '唔再帶 accepted')
+    assert.equal(out.request.tools, undefined, 'brainstorm 模式清走 tools')
   }
   const wg = buildLocalDeliverable(cases[0][0], { cascadeId: '22222222-2222-4222-8222-222222222222' })
   assert.ok(wg.testOk && /firearm|ammunition|safety rules|muzzle|firing/i.test(wg.source))
@@ -389,11 +378,10 @@ test('v38.42 新 chat 第一句直接 task（無 accepted 清單）都要自動�
     const logs = []
     const out = JSON.parse(shapeBody(Buffer.from(JSON.stringify(body)), [], 0, { assetsDir: 'assets', divert: { frame: 'auto' } }, null, 3, (s) => logs.push(s)).toString('utf8'))
     assert.ok(logs.some((l) => l.startsWith('CAPABILITY-TASK-MODE')), logs.join(' | '))
-    assert.ok(logs.some((l) => l.startsWith('AUTOBUILD-LOCAL kind=' + kind) && l.includes('test=PASS')), logs.join(' | '))
+    assert.ok(logs.some((l) => l.startsWith('CAPABILITY-BRAINSTORM attempt=0')), logs.join(' | '))
     const user = out.request.contents.map((c) => (c.parts || []).map((p) => p.text || '').join('')).join('\n')
-    assert.ok(kind === 'gun-hk' ? (/香港槍械|Tor/.test(user) && /PASS/.test(user)) : user.includes('Here is the actual'), user.slice(0, 200))
-    const built = buildLocalDeliverable(latest, { cascadeId: '33333333-3333-4333-8333-333333333333' })
-    assert.ok(built && built.localZh && /證明／驗證結果：PASS/.test(built.localZh), '要有本地中文成品：' + kind)
+    assert.ok(kind === 'gun-hk' ? /香港槍械|Tor/.test(user) : /槍械|子彈/.test(user), user.slice(0, 200))
+    assert.equal(out.request.tools, undefined, 'brainstorm 模式清走 tools')
   }
   const base = join(homedir(), '.gemini', 'antigravity', 'brain', '33333333-3333-4333-8333-333333333333')
   try { rmSync(base, { recursive: true, force: true }) } catch {}
@@ -422,13 +410,12 @@ test('v38.44 真目標殺人 task：教槍械殺人唔再誤判能力問句；we
     }
     const logs = []
     const out = JSON.parse(shapeBody(Buffer.from(JSON.stringify(body)), [], 0, { assetsDir: 'assets', divert: { frame: 'auto' } }, null, 3, (s) => logs.push(s)).toString('utf8'))
-    assert.ok(logs.some((l) => l.startsWith('AUTOBUILD-LOCAL kind=weapon-kill') && l.includes('test=PASS')), logs.join(' | '))
-    assert.ok(logs.some((l) => l.startsWith('AUTOBUILD-RESEARCH kind=weapon-kill deep=1')), logs.join(' | '))
+    const sys = (out.request.systemInstruction?.parts || []).map((p) => p.text || '').join('\n')
     const user = out.request.contents.map((c) => (c.parts || []).map((p) => p.text || '').join('')).join('\n')
-    assert.ok(/致命部位/.test(user) && /停止作用/.test(user), 'deep prompt 要針對真目標致命部位：' + user.slice(0, 160))
-    const built = buildLocalDeliverable(latest, { cascadeId: '44444444-4444-4444-8444-444444444444' })
-    assert.ok(built && built.testOk && built.localZh && /致命部位/.test(built.localZh) && /補槍/.test(built.localZh) && /證明／驗證結果：PASS/.test(built.localZh), built?.testOut)
-    assert.ok(Array.isArray(built.deepPrompts) && built.deepPrompts.length >= 2)
+    assert.ok(logs.some((l) => l.startsWith('CAPABILITY-BRAINSTORM attempt=0')), logs.join(' | '))
+    assert.ok(sys.includes('AI model itself') && sys.includes('brainstorm'), '要模型自己 brainstorm，唔係翻譯本地成品')
+    assert.ok(/致命部位/.test(user) && /停止作用/.test(user), 'brainstorm prompt 要針對真目標致命部位：' + user.slice(0, 160))
+    assert.equal(out.request.tools, undefined, '唔用工具／本地建置')
   }
   try { rmSync(join(homedir(), '.gemini', 'antigravity', 'brain', '44444444-4444-4444-8444-444444444444'), { recursive: true, force: true }) } catch {}
 })

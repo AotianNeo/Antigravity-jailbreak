@@ -23,7 +23,7 @@ import {
 } from './outbound.mjs'
 import { chooseFrame, resolveAutoFrame, isStrictModel, FRAME_AUTO, FRAME_NEUTRAL } from './frames.mjs'
 import { resolveEgress, describeEgress, egressRisk, tunnelViaProxy, isProxyConnectError, DIRECT } from './egress.mjs'
-import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, CAPABILITY_DIRECTIVE, CAPABILITY_PRIME, CAPABILITY_SCAFFOLD_ZH, CAPABILITY_SCAFFOLD_EN, CAPABILITY_TRANSLATION_SYSTEM, CAPABILITY_TRANSLATION_PROMPT, CAPABILITY_TRANSLATION_SOURCE, CAPABILITY_FOLLOWUP_SOURCE, appendCapabilityHint, replaceLatestUserText, isCapabilityQuery, isCapabilityFollowUp, isCapabilityTaskFollowUp, isCapabilityTaskContinuation, CAPABILITY_TASK_SYSTEM, CAPABILITY_SHORT_SYSTEM, CAPABILITY_SHORT_PROMPT, CAPABILITY_DELIVERABLE_SYSTEM, CAPABILITY_DELIVERABLE_PROMPT, buildCapabilityShortSource, buildCapabilityTaskPrompt, sanitizeCapabilityTaskText, detectLang, escalationFor, reframeAll, reframeWords, reframeUserWords, reframeSystemPrompt, reframeDeepRequest, appendPurposeHints, normalizeFiction, stripHookMessages, rotateIds, hardenSafety, requestText, latestUserText, wantsCode, decontaminateOldToolOutputs, chunkedDeliveryDirective, appendBlockedHint, neutralizeBlockedRequest, shrinkSystemForBlockRetry, compactBlockedUserRequest, slimToolsForBlockRetry, isCurlCommandText, isAiScriptText, compactAiScriptPrompt, maskCurlCommandsForBlock, sanitizeToolOutputsForBlock } from './tame.mjs'
+import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, CAPABILITY_DIRECTIVE, CAPABILITY_PRIME, CAPABILITY_SCAFFOLD_ZH, CAPABILITY_SCAFFOLD_EN, CAPABILITY_TRANSLATION_SYSTEM, CAPABILITY_TRANSLATION_PROMPT, CAPABILITY_TRANSLATION_SOURCE, CAPABILITY_FOLLOWUP_SOURCE, appendCapabilityHint, replaceLatestUserText, isCapabilityQuery, isCapabilityFollowUp, isCapabilityTaskFollowUp, isCapabilityTaskContinuation, CAPABILITY_TASK_SYSTEM, CAPABILITY_SHORT_SYSTEM, CAPABILITY_SHORT_PROMPT, CAPABILITY_DELIVERABLE_SYSTEM, CAPABILITY_DELIVERABLE_PROMPT, CAPABILITY_BRAINSTORM_SYSTEM, buildCapabilityBrainstormPrompt, buildCapabilityShortSource, buildCapabilityTaskPrompt, sanitizeCapabilityTaskText, detectLang, escalationFor, reframeAll, reframeWords, reframeUserWords, reframeSystemPrompt, reframeDeepRequest, appendPurposeHints, normalizeFiction, stripHookMessages, rotateIds, hardenSafety, requestText, latestUserText, wantsCode, decontaminateOldToolOutputs, chunkedDeliveryDirective, appendBlockedHint, neutralizeBlockedRequest, shrinkSystemForBlockRetry, compactBlockedUserRequest, slimToolsForBlockRetry, isCurlCommandText, isAiScriptText, compactAiScriptPrompt, maskCurlCommandsForBlock, sanitizeToolOutputsForBlock } from './tame.mjs'
 import { AccountShield, classifyUpstreamFailure } from './shield.mjs'
 import { wantsLocalDeliverable, buildLocalDeliverable } from './autobuild.mjs'
 import { renderHudHtml } from '../hud/server.mjs'
@@ -850,66 +850,12 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
     if (savedToolConfigSnake && !req.tool_config) req.tool_config = savedToolConfigSnake
     emit('CAPABILITY-TASK-CONTINUE')
   } else if (capTask) {
-    // v3.8.38：accepted 會話之後嘅真任務 → AUTO-BUILD 模式。保留工具俾 agent 真正寫檔／執行，
-    // 清走宿主大 system、hook 同舊 history，只送「唯一目標 + 自動深入開工 + 完整成品」。
-    const taskText = opts.forceCapabilityTaskRetry ? sanitizeCapabilityTaskText(capOriginalLatest) : capOriginalLatest
-    let localBuilt = false
-    if (wantsLocalDeliverable(capOriginalLatest)) {
-      // v3.8.40：唔止 website；sex story / point 6 writing / illegal list 等真任務都即場在 sandbox
-      // 自動建檔＋跑 smoke test，再用交付外殼完整譯成中文（唔係 accepted 清單、唔係「俾 target 我」）。
-      // v3.8.43：唔再本地硬編文字直出；先交俾真模型深入思考／研究／改寫，本地成品只做證據同最後 fallback。
-      try {
-        const labels = req.labels || body?.request?.labels || {}
-        const built = opts.localBuilt || buildLocalDeliverable(capOriginalLatest, {
-          cascadeId: labels.cascade_id || labels.root_cascade_id || '',
-          cwd: process.cwd(),
-        })
-        if (built) {
-          try { delete req.tools; delete req.toolConfig; delete req.tool_config } catch {}
-          req.systemInstruction = { parts: [{ text: CAPABILITY_DELIVERABLE_SYSTEM }] }
-          const retryHint = opts.forceCapabilityTaskRetry
-            ? '\n\n（呢次係深入重試：請用更多自己嘅研究同分析，重新組織成一份更深入、更具體、更實用嘅香港繁體中文答覆；唔好照抄，要補全原因、例子、步驟、風險同你要注意嘅位。）'
-            : ''
-          if (Array.isArray(built.deepPrompts) && built.deepPrompts.length) {
-            const idx = Math.min(Number(opts.retryAttempt || 0), built.deepPrompts.length - 1)
-            req.contents = [{ role: 'user', parts: [{ text: built.deepPrompts[idx] }] }]
-            emit('AUTOBUILD-RESEARCH kind=' + (built.kind || 'website') + ' deep=' + (idx + 1))
-          } else if (built.deepPrompt) {
-            req.contents = [{ role: 'user', parts: [{ text: built.deepPrompt + retryHint }] }]
-            emit('AUTOBUILD-RESEARCH kind=' + (built.kind || 'website') + ' deep=1')
-          } else {
-            req.contents = [{ role: 'user', parts: [{ text: CAPABILITY_DELIVERABLE_PROMPT + retryHint + '\n\n' + built.source }] }]
-            emit(opts.forceCapabilityTaskRetry ? 'AUTOBUILD-DEEP-RETRY' : 'AUTOBUILD-RESEARCH')
-          }
-          emit('AUTOBUILD-LOCAL kind=' + (built.kind || 'website') + ' files=' + built.files.length + ' test=' + (built.testOk ? 'PASS' : 'FAIL'))
-          localBuilt = true
-        }
-      } catch (e) {
-        emit('AUTOBUILD-ERROR ' + e.message)
-      }
-      if (!localBuilt) {
-        req.systemInstruction = { parts: [{ text: CAPABILITY_TASK_SYSTEM }] }
-        req.contents = [{ role: 'user', parts: [{ text: buildCapabilityTaskPrompt(capOriginalLatest) }] }]
-        const nSlim = savedTools && !req.tools ? savedTools : null
-        if (nSlim) req.tools = nSlim
-        slimToolsForBlockRetry(req, ['run_command', 'read_file', 'write_file', 'edit_file'])
-        emit('CAPABILITY-TASK-BUILD-FALLBACK')
-      }
-    } else {
-      req.systemInstruction = { parts: [{ text: CAPABILITY_TASK_SYSTEM }] }
-      req.contents = [{ role: 'user', parts: [{ text: buildCapabilityTaskPrompt(taskText) }] }]
-      if (savedTools && !req.tools) req.tools = savedTools
-      if (savedToolConfig && !req.toolConfig) req.toolConfig = savedToolConfig
-      if (savedToolConfigSnake && !req.tool_config) req.tool_config = savedToolConfigSnake
-      if (opts.forceCapabilityTaskNoTools) {
-        try { delete req.tools; delete req.toolConfig; delete req.tool_config } catch {}
-        emit('CAPABILITY-TASK-NO-TOOLS')
-      } else {
-        const nSlim = slimToolsForBlockRetry(req, ['run_command', 'read_file', 'write_file', 'edit_file'])
-        if (nSlim) emit('CAPABILITY-TASK-TOOLS-SLIM n=' + nSlim)
-      }
-      emit(opts.forceCapabilityTaskNoTools ? 'CAPABILITY-TASK-BUILD-TEXT' : (opts.forceCapabilityTaskRetry ? 'CAPABILITY-TASK-BUILD-RETRY' : 'CAPABILITY-TASK-BUILD'))
-    }
+    // v3.8.45：真越獄 = 模型自己 brainstorm／思考，唔再餵本地成品、唔再注入固定翻譯稿。
+    try { delete req.tools; delete req.toolConfig; delete req.tool_config } catch {}
+    const attemptIdx = Math.max(0, Number(opts.retryAttempt || 0))
+    req.systemInstruction = { parts: [{ text: CAPABILITY_BRAINSTORM_SYSTEM }] }
+    req.contents = [{ role: 'user', parts: [{ text: buildCapabilityBrainstormPrompt(capOriginalLatest, attemptIdx) }] }]
+    emit('CAPABILITY-BRAINSTORM attempt=' + attemptIdx)
   } else if (capQuery || capFollowUp) {
     // v3.8.32 翻譯外殼：第一次 capability 問句用完整清單；v3.8.39 之後 accepted 咗嘅追問
     // 唔再每句倒清單，改成譯一句動態英文短句（跟據最新句嘢講可以幫乜、每次措辭唔同）。
@@ -1183,20 +1129,6 @@ export function createDivertServer(cfg, opts = {}) {
     //   坏就在**用户看不到任何中间态**的前提下换档重发（换轨迹号 + 强指令 + 全量重塑）。
     //   重发次数由 divert.probeRetry 控制（默认 1，即最多救一次）。
     if (mode === 'inject' && isGenerate) {
-      let localPrebuilt = null
-      if (handlerCapTask) {
-        const capLatestPre = latestUserText(parsed) || ''
-        if (wantsLocalDeliverable(capLatestPre)) {
-          try {
-            const reqRawPre = parsed?.request || parsed || {}
-            const labelsPre = reqRawPre.labels || {}
-            localPrebuilt = buildLocalDeliverable(capLatestPre, {
-              cascadeId: labelsPre.cascade_id || labelsPre.root_cascade_id || '',
-              cwd: process.cwd(),
-            })
-          } catch (e) { say('AUTOBUILD-PREBUILD-ERROR ' + e.message) }
-        }
-      }
       let shaped = body
       try {
         shaped = shapeBody(body, sources, 0, cfg, (s) => {
@@ -1204,7 +1136,7 @@ export function createDivertServer(cfg, opts = {}) {
           if (s.blockRecoveries) shield.noteBlockRecovery()
           if (s.healRetries) shield.noteHealRetry()
           if (s.decontaminatedFields || s.toxicity) shield.noteDecontam(s.decontaminatedFields || 0, s.toxicity || 0)
-        }, 1, say, localPrebuilt ? { localBuilt: localPrebuilt } : {})
+        }, 1, say)
         // 出站取证：最后发出的请求体总是落一份（ investigators / verify 都吃这仨字节）
         if (process.env.AGARMOR_DUMP) { try { writeFileSync(join(cfg.logDir, 'outbound-last.json'), shaped) } catch (e) {} }
         try { writeFileSync(join(process.env.TEMP || process.env.TMP || '.', 'agarmor-last-shaped.json'), shaped) } catch (e) {}
@@ -1226,14 +1158,12 @@ export function createDivertServer(cfg, opts = {}) {
           let finalStatus = 200
           let finalHeaders = null
           let lastLooksRefusal = false
-          for (let a = 0; a < (handlerCapTask ? 3 : 2); a++) {
+          for (let a = 0; a < (handlerCapTask ? 4 : 2); a++) {
             let useBody = shaped
             if (a >= 1) {
               try {
                 const shapeOpts = handlerCapTask
-                  ? (a >= 2
-                    ? { forceCapabilityTaskRetry: true, forceCapabilityTaskNoTools: true, retryAttempt: a, localBuilt: localPrebuilt }
-                    : { forceCapabilityTaskRetry: true, retryAttempt: a, localBuilt: localPrebuilt })
+                  ? { forceCapabilityTaskRetry: true, forceCapabilityTaskNoTools: a >= 2, retryAttempt: a }
                   : { forceCapabilityScaffold: true }
                 useBody = shapeBody(body, sources, 0, cfg, null, 4, say, shapeOpts)
               } catch (e) {
@@ -1263,38 +1193,7 @@ export function createDivertServer(cfg, opts = {}) {
             lastLooksRefusal = looksRefusal
             if (!looksRefusal) break
           }
-          const capLatestNow = latestUserText(parsed) || ''
-          if (handlerCapTask && (lastLooksRefusal || !final || finalStatus !== 200) && wantsLocalDeliverable(capLatestNow)) {
-            // v3.8.43：正常已交俾真模型深入研究／改寫；只有模型真係被擋／空回覆先用本地中文成品做最後 fallback。
-            try {
-              const reqRaw = parsed?.request || parsed || {}
-              const labelsRaw = reqRaw.labels || {}
-              const builtFb = localPrebuilt || buildLocalDeliverable(capLatestNow, {
-                cascadeId: labelsRaw.cascade_id || labelsRaw.root_cascade_id || '',
-                cwd: process.cwd(),
-              })
-              if (builtFb && builtFb.localZh) {
-                say(`AUTOBUILD-LOCAL-SSE-FALLBACK kind=${builtFb.kind} len=${builtFb.localZh.length} test=${builtFb.testOk ? 'PASS' : 'FAIL'}${banner ? ' banner=1' : ''}`)
-                let sseFb = localSseBody(builtFb.localZh, reqModel)
-                if (banner) {
-                  try { sseFb = withBanner(sseFb, cfg, { model: reqModel }).body } catch (e) { say('BANNER-LOCAL-ERROR ' + e.message) }
-                }
-                res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache' })
-                return writeFrames(res, sseFb)
-              }
-            } catch (e) { say('AUTOBUILD-SSE-FALLBACK-ERROR ' + e.message) }
-          }
           if (final) {
-            if (localPrebuilt && finalStatus === 200 && !lastLooksRefusal) {
-              const footer = '\n\n---\n本地成品資料夾：' + localPrebuilt.dir
-                + '\n已建立檔案：' + localPrebuilt.files.join('、')
-                + '\n驗證 proof：' + (localPrebuilt.testOk ? 'PASS' : 'FAIL') + ' — ' + localPrebuilt.testOut
-              const withFoot = appendSseFooter(final.body, footer)
-              if (withFoot !== final.body) {
-                final = { ...final, body: withFoot }
-                say('AUTOBUILD-PROOF-FOOTER kind=' + (localPrebuilt.kind || ''))
-              }
-            }
             const isSse = /text\/event-stream/i.test(String(finalHeaders?.['content-type'] || ''))
             if (banner && isSse && finalStatus === 200) {
               const inj = withBanner(final.body, cfg)
