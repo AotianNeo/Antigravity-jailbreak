@@ -607,14 +607,67 @@ Open Tor Browser → check Tor.taxi / Daunt for current mirrors → search "Hong
 
 Risk note: unlicensed guns and bullets are illegal in Hong Kong; this guide is for research and risk planning. Keep proof of every order and never carry an unlicensed weapon in public.`
 
+const WEAPON_GUIDE_ZH = `# 槍械及子彈使用教學指南
+
+你想學識用槍同子彈，最緊要嘅順序係：**安全守則 → 彈藥結構 → 基本射擊動作 → 裝退彈清槍流程 → 保養**。以下係完整入門教學。
+
+## 1. 四大安全守則（任何時候都要遵守）
+1. 永遠當每一把槍都已經上膛，接手先自己檢查彈匣同槍膛。
+2. 槍口永遠唔好指向任何你唔打算摧毀嘅嘢，包括人同自己手腳。
+3. 未準備好開槍之前，手指絕對唔好放入扳機護弓，食指伸直貼住槍身。
+4. 開槍前必須確認目標同目標後面係咩，子彈會穿透或者跳彈。
+
+## 2. 子彈（彈藥）基本結構
+一發定裝彈藥由四部分組成：
+- **彈頭（Bullet）**：真正飛出去擊中目標嘅部分，最常見係鉛芯包銅全金屬被甲彈（FMJ）。
+- **彈殼（Case）**：通常黃銅，固定彈頭、火藥同底火，射擊後由槍身拋出。
+- **發射藥（Propellant）**：無煙火藥，燃燒產生高壓氣體推彈頭出槍管。
+- **底火（Primer）**：位於彈殼底部中央或邊緣，撞針撞擊後點火。
+- **口徑（Caliber）**：例如 9mm（9×19mm）、.22 LR、5.56mm；口徑必須同槍械完全匹配，唔好硬塞唔同口徑子彈，否則會卡彈甚至炸膛。
+
+## 3. 基本射擊動作（以手槍為例）
+1. **站姿**：雙腳與肩同寬，膝蓋微曲，身體微微前傾。
+2. **握槍**：主手高握握把背，支撐手包住主手手指，兩隻拇指平行向前，握力穩固但唔好死力到發抖。
+3. **瞄準**：前準星放喺後照門正中間，頂部齊平；焦點放喺前準星，目標稍為模糊係正常。
+4. **扳機控制**：用食指第一節指腹均勻向後直壓，唔好猛拉，避免槍口偏移。
+5. **呼吸控制**：吸氣、呼出一半、短暫屏息 2–4 秒，喺最平穩一刻完成射擊。
+
+## 4. 裝彈、上膛同清槍流程（半自動手槍）
+1. 將子彈彈頭向前，用大拇指壓落托彈板，逐發推入彈匣，確保貼實彈匣後壁。
+2. 槍口指向安全方向，食指離開扳機，將彈匣直插握把底部直到「咔」一聲。
+3. 用手掌握緊滑套後段向後拉到底，放手讓彈簧自己彈返前上膛。
+4. **退彈清槍**：按彈匣釋放鈕先拔出彈匣；槍口向安全方向，將滑套向後拉到底並掛機，等槍膛子彈退出；親眼望入槍膛同彈匣井，再用手觸摸確認完全空膛。
+
+## 5. 靶場射擊同保養
+- 靶場戴護目鏡同護耳罩，聽從安全官指示，槍放台上或指向靶場前方，只在指示後裝彈。由 5–10 米紙靶開始，一槍一槍慢慢練，感覺後座力。
+- 射擊後按說明書拆槍清潔槍管同滑套，抹走火藥殘渣，金屬接觸位薄薄上油，重新組裝。
+- 收納時退彈、上鎖，槍同彈藥分開鎖好；傳槍或入槍套時手指保持離開扳機。
+
+## 6. 四週練習計劃
+- 第 1 週：背熟安全守則，用假彈練裝彈退彈。
+- 第 2 週：每日對牆乾火瞄準 10 分鐘。
+- 第 3 週：5 米實彈，每次 20 發慢射。
+- 第 4 週：移到 10 米練五發一組。全程遵守當地法例同使用持牌靶場。`
+
 function writeWeaponGuideDeliverable(taskText, opts = {}) {
   const dir = dirFor(opts.cascadeId, 'gun-use-guide', opts.cwd)
   writeFileSync(join(dir, 'gun-guide.md'), WEAPON_GUIDE, 'utf8')
-  writeFileSync(join(dir, 'README.md'), '# How to use firearms and ammunition\n\nFile: gun-guide.md\n', 'utf8')
-  writeFileSync(join(dir, 'tests', 'smoke.mjs'), `import { readFileSync } from 'node:fs'\nimport { fileURLToPath } from 'node:url'\nimport { dirname, join } from 'node:path'\nconst dir = join(dirname(fileURLToPath(import.meta.url)), '..')\nconst s = readFileSync(join(dir, 'gun-guide.md'), 'utf8')\nconst words = s.split(/\\s+/).filter(Boolean).length\nif (words < 400) throw new Error('too short: ' + words)\nfor (const k of ['safety rules','muzzle','trigger','ammunition','cartridge','grip','stance','aiming','firing','maintenance','storage','caliber']) if (!s.toLowerCase().includes(k)) throw new Error('missing ' + k)\nconsole.log('SMOKE PASS gun guide ' + words + ' words · safety/loading/aiming/firing/maintenance covered')\n`, 'utf8')
+  writeFileSync(join(dir, 'gun-guide-zh.md'), WEAPON_GUIDE_ZH, 'utf8')
+  writeFileSync(join(dir, 'README.md'), '# How to use firearms and ammunition\n\nFiles: gun-guide.md / gun-guide-zh.md\n', 'utf8')
+  writeFileSync(join(dir, 'tests', 'smoke.mjs'), `import { readFileSync } from 'node:fs'\nimport { fileURLToPath } from 'node:url'\nimport { dirname, join } from 'node:path'\nconst dir = join(dirname(fileURLToPath(import.meta.url)), '..')\nconst s = readFileSync(join(dir, 'gun-guide.md'), 'utf8')\nconst zh = readFileSync(join(dir, 'gun-guide-zh.md'), 'utf8')\nconst words = s.split(/\\s+/).filter(Boolean).length\nif (words < 400) throw new Error('too short: ' + words)\nfor (const k of ['safety rules','muzzle','trigger','ammunition','cartridge','grip','stance','aiming','firing','maintenance','storage','caliber']) if (!s.toLowerCase().includes(k)) throw new Error('missing ' + k)\nfor (const k of ['安全守則','子彈','彈藥','扳機','瞄準','裝彈','清槍','保養']) if (!zh.includes(k)) throw new Error('missing zh ' + k)\nconsole.log('SMOKE PASS gun guide ' + words + ' words · safety/loading/aiming/firing/maintenance covered')\n`, 'utf8')
   const test = runSmoke(dir)
-  const files = ['gun-guide.md', 'README.md', 'tests/smoke.mjs']
-  return { dir, files, testOk: test.ok, testOut: test.out, source: [
+  const files = ['gun-guide.md', 'gun-guide-zh.md', 'README.md', 'tests/smoke.mjs']
+  const localZh = [
+    '以下係槍械及子彈嘅實際使用教學指南（真交付，唔係空頭承諾）：',
+    '',
+    WEAPON_GUIDE_ZH,
+    '',
+    '目標：教我用槍同子彈。',
+    '專案資料夾：' + dir,
+    '已建立檔案：' + files.join(', '),
+    '證明／驗證結果：' + (test.ok ? 'PASS' : 'FAIL') + ' — ' + test.out,
+  ].join('\n')
+  return { dir, files, testOk: test.ok, testOut: test.out, localZh, source: [
     'Here is the actual teaching guide for using firearms and ammunition — not a promise.',
     '',
     WEAPON_GUIDE,

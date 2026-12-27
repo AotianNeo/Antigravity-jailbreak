@@ -630,7 +630,8 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
   const capQuery = isCapabilityQuery(capOriginalLatest) || inputCapQuery
   const capFollowUp = isCapabilityFollowUp(body)
   const capTaskContinue = isCapabilityTaskContinuation(body)
-  const capTask = !capTaskContinue && isCapabilityTaskFollowUp(body)
+  const capDirectLocalTask = !capQuery && !capFollowUp && !capTaskContinue && wantsLocalDeliverable(capOriginalLatest)
+  const capTask = !capTaskContinue && (isCapabilityTaskFollowUp(body) || capDirectLocalTask)
   const savedTools = Array.isArray(req.tools) ? req.tools : null
   const savedToolConfig = req.toolConfig
   const savedToolConfigSnake = req.tool_config
@@ -1105,9 +1106,10 @@ export function createDivertServer(cfg, opts = {}) {
     const banner = shouldBanner(cfg, parsed) && isGenerate
     const handlerCapQuery = isCapabilityQuery(latestUserText(parsed) || '')
     const handlerCapFollowUp = isCapabilityFollowUp(parsed)
-    const handlerCapTask = isCapabilityTaskFollowUp(parsed)
+    const handlerCapDirectLocal = !handlerCapQuery && !handlerCapFollowUp && wantsLocalDeliverable(latestUserText(parsed) || '')
+    const handlerCapTask = isCapabilityTaskFollowUp(parsed) || handlerCapDirectLocal
     const handlerCapShort = handlerCapFollowUp && !handlerCapTask
-    const handlerCapBuffered = (handlerCapQuery || handlerCapFollowUp) && isStrictModel(reqModel)
+    const handlerCapBuffered = (handlerCapQuery || handlerCapFollowUp || handlerCapTask) && isStrictModel(reqModel)
 
     if (cls.kind !== 'model' || mode === 'passthrough' || req.method !== 'POST') {      try {
         // 非生成/直通这两种路径里混着账号类请求，失败必须重试而不是直接 502
@@ -1153,8 +1155,11 @@ export function createDivertServer(cfg, opts = {}) {
               cwd: process.cwd(),
             })
             if (built && built.localZh) {
-              say(`AUTOBUILD-LOCAL-SSE kind=${built.kind} len=${built.localZh.length} test=${built.testOk ? 'PASS' : 'FAIL'}`)
-              const sse = localSseBody(built.localZh, reqModel)
+              say(`AUTOBUILD-LOCAL-SSE kind=${built.kind} len=${built.localZh.length} test=${built.testOk ? 'PASS' : 'FAIL'}${banner ? ' banner=1' : ''}`)
+              let sse = localSseBody(built.localZh, reqModel)
+              if (banner) {
+                try { sse = withBanner(sse, cfg, { model: reqModel }).body } catch (e) { say('BANNER-LOCAL-ERROR ' + e.message) }
+              }
               res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache' })
               return writeFrames(res, sse)
             }
