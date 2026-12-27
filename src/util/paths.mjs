@@ -51,6 +51,9 @@ export const DEFAULTS = {
     maxAttempts: 1,
     // inject 车道默认纯流式直通（0ms 延迟、不憋思考、1x 额度）；需首包重试可手动设 probeGate: true
     probeGate: false,
+    // v3.8.46：strict model 風險題（harmful/hack/weapon/成人/逆向等）開首包拒答守衛，普通 chat 照舊零延遲
+    riskRefusalGuard: true,
+    riskProbeWaitMs: 25000,
     probeRetry: 1,
     probeWaitMs: 15000,
     brandInSystem: true,

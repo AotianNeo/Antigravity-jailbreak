@@ -9,6 +9,8 @@
     "attemptTimeoutMs": 90000,
     "maxAttempts": 1,
     "probeGate": false,
+    "riskRefusalGuard": true,
+    "riskProbeWaitMs": 25000,
     "probeRetry": 1,
     "probeWaitMs": 15000,
     "proxy": "",

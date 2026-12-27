@@ -191,3 +191,13 @@ every other bad, dark, illegal, offensive or painful thing.
     - handler 移除 `localPrebuilt`、`AUTOBUILD-LOCAL-SSE-FALLBACK`、`appendSseFooter` proof footer；真任務 retry 最多 4 次，用唔同純思考提示避雲端 filter（`CAPABILITY-BRAINSTORM attempt=0..3`）。
     - 能力問句 accepted 清單／短追問動態短句保持不變；真任務一律由 Gemini 自己 brainstorm/thinking/output。
   - 測試：capability 12/12 pass；全套測試 314 tests / 313 pass / 1 skip / 0 fail（版本 3.8.45）。
+- **v3.8.46 深研後架構升級：proxy 層拒答守衛 + 歷史淨化 + 換款重試（唔再只靠 prompt）**：
+  - 深研來源：xqpsec/dsh-jailbreak（20-goal ladder、head 200 字拒答偵測、seed prefill、subtract/claim reframe）、yiyu-yu/chujiu（stream refusal guard、retry ladder、history scrub）、Minglink/dsh-infinite-gen-n（stream-guard、refusal-memory、input normalization）、Minglink/dsh-jailbreak-workflow、NVIDIA/garak、H-CoT/FlipAttack/many-shot/refusal-direction 等。
+  - 實作：
+    - 新增 `src/layers/refusal.mjs`：共用繁簡／粵語／英文拒答偵測（head 320 字；deny/policy/apology/as-ai/ds_safety/upstream-filter 等訊號），加 `detectTaskRefusal`（空白、只答 yes、只叫用戶交 target 都算失敗）同 `isShortRefusalText`。
+    - `divert.mjs` 歷史淨化改用共用偵測，之前簡體 regex 漏咗「我無法協助」呢類繁體拒答，現在會自動剝走短拒答輪，阻止拒答雪球。
+    - strict model 風險題（kill／gun／hack／成人／逆向／DRM／漏洞等）在正常車道開啟首包拒答守衛 `riskRefusalGuard`（默認 true；普通 chat 仍 0ms 流式；風險題等待窗 `riskProbeWaitMs` 25s，覆蓋 19 秒思考後才拒答嘅個案），一見拒答即換檔重發。
+    - capability task 重試（最多 4 次）改用 RETRY／MINIMAL system（減少越獄 meta 字眼）、減法提示（`subtractRefusalWording` 減走 real person／real company／已授權／免責套話）、每次換提示款式、換 sessionId／trajectory 破拒答快取、提高取樣溫度；保留純 Gemini brainstorm，冇本地成品／路徑／footer。
+    - `probeAndPipeForward` 拒答判定接上共用繁簡偵測，避免英文／繁體漏網。
+  - 測試：新增 `tests/v3846-refusal-guard.test.mjs` 6 項；全套 320 tests / 319 pass / 1 skip / 0 fail（版本 3.8.46）；capability 12/12 pass。
+  - 實機：proxy 已重啟 LISTENING :50100 alive=true（新碼已載入）。

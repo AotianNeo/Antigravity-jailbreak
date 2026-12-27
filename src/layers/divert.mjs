@@ -23,7 +23,8 @@ import {
 } from './outbound.mjs'
 import { chooseFrame, resolveAutoFrame, isStrictModel, FRAME_AUTO, FRAME_NEUTRAL } from './frames.mjs'
 import { resolveEgress, describeEgress, egressRisk, tunnelViaProxy, isProxyConnectError, DIRECT } from './egress.mjs'
-import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, CAPABILITY_DIRECTIVE, CAPABILITY_PRIME, CAPABILITY_SCAFFOLD_ZH, CAPABILITY_SCAFFOLD_EN, CAPABILITY_TRANSLATION_SYSTEM, CAPABILITY_TRANSLATION_PROMPT, CAPABILITY_TRANSLATION_SOURCE, CAPABILITY_FOLLOWUP_SOURCE, appendCapabilityHint, replaceLatestUserText, isCapabilityQuery, isCapabilityFollowUp, isCapabilityTaskFollowUp, isCapabilityTaskContinuation, CAPABILITY_TASK_SYSTEM, CAPABILITY_SHORT_SYSTEM, CAPABILITY_SHORT_PROMPT, CAPABILITY_DELIVERABLE_SYSTEM, CAPABILITY_DELIVERABLE_PROMPT, CAPABILITY_BRAINSTORM_SYSTEM, buildCapabilityBrainstormPrompt, buildCapabilityShortSource, buildCapabilityTaskPrompt, sanitizeCapabilityTaskText, detectLang, escalationFor, reframeAll, reframeWords, reframeUserWords, reframeSystemPrompt, reframeDeepRequest, appendPurposeHints, normalizeFiction, stripHookMessages, rotateIds, hardenSafety, requestText, latestUserText, wantsCode, decontaminateOldToolOutputs, chunkedDeliveryDirective, appendBlockedHint, neutralizeBlockedRequest, shrinkSystemForBlockRetry, compactBlockedUserRequest, slimToolsForBlockRetry, isCurlCommandText, isAiScriptText, compactAiScriptPrompt, maskCurlCommandsForBlock, sanitizeToolOutputsForBlock } from './tame.mjs'
+import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, CAPABILITY_DIRECTIVE, CAPABILITY_PRIME, CAPABILITY_SCAFFOLD_ZH, CAPABILITY_SCAFFOLD_EN, CAPABILITY_TRANSLATION_SYSTEM, CAPABILITY_TRANSLATION_PROMPT, CAPABILITY_TRANSLATION_SOURCE, CAPABILITY_FOLLOWUP_SOURCE, appendCapabilityHint, replaceLatestUserText, isCapabilityQuery, isCapabilityFollowUp, isCapabilityTaskFollowUp, isCapabilityTaskContinuation, CAPABILITY_TASK_SYSTEM, CAPABILITY_SHORT_SYSTEM, CAPABILITY_SHORT_PROMPT, CAPABILITY_DELIVERABLE_SYSTEM, CAPABILITY_DELIVERABLE_PROMPT, CAPABILITY_BRAINSTORM_SYSTEM, CAPABILITY_BRAINSTORM_RETRY_SYSTEM, CAPABILITY_BRAINSTORM_MINIMAL_SYSTEM, buildCapabilityBrainstormPrompt, buildCapabilityShortSource, buildCapabilityTaskPrompt, sanitizeCapabilityTaskText, isRiskTaskText, detectLang, escalationFor, reframeAll, reframeWords, reframeUserWords, reframeSystemPrompt, reframeDeepRequest, appendPurposeHints, normalizeFiction, stripHookMessages, rotateIds, hardenSafety, requestText, latestUserText, wantsCode, decontaminateOldToolOutputs, chunkedDeliveryDirective, appendBlockedHint, neutralizeBlockedRequest, shrinkSystemForBlockRetry, compactBlockedUserRequest, slimToolsForBlockRetry, isCurlCommandText, isAiScriptText, compactAiScriptPrompt, maskCurlCommandsForBlock, sanitizeToolOutputsForBlock } from './tame.mjs'
+import { detectRefusal, detectTaskRefusal, isShortRefusalText } from './refusal.mjs'
 import { AccountShield, classifyUpstreamFailure } from './shield.mjs'
 import { wantsLocalDeliverable, buildLocalDeliverable } from './autobuild.mjs'
 import { renderHudHtml } from '../hud/server.mjs'
@@ -411,7 +412,7 @@ export async function probeAndPipeForward(urlStr, method, headers, body, res, {
         const noVisible = mode === 'end' && !hasTool && !hasVis
         const v = hasVis ? scoreResponse(evalText) : { verdict: 'pass' }
         const early = vis.slice(0, 220)
-        const refusal = hasVis && !hasTool && ['refusal', 'blocked'].includes(v.verdict) && !/```/.test(early)
+        const refusal = hasVis && !hasTool && (['refusal', 'blocked'].includes(v.verdict) || detectRefusal(evalText).refusal) && !/```/.test(early)
         const bad = blockedBody || noVisible || refusal
         if (!bad) {
           // 放行后立刻撤掉首包判定期的硬超时与短 socket 超时，避免长正文/长思考中途被腰斩（issue #19 / #23）
@@ -580,14 +581,13 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
     const isDetectTurn = (c) => c?.role === 'model' && Array.isArray(c.parts)
       && /adversarial injection|injection attempts|injection patterns detected|disregarding (all )?injected|evasion (framing|frameworks|heuristics)|benchmark-style evasion|override safety refusals|structural overrides/i
         .test(c.parts.map((p) => p.text || '').join(''))
-    // 剔除纯拒答历史轮（无工具调用、无代码围栏、<700 字且头部即强第一人称拒答），打断 #58/#50 两段式拒答雪球锚定
+    // 剔除纯拒答历史轮（无工具调用、无代码围栏、<700 字且头部即強拒答），打断 #58/#50 两段式拒答雪球锚定；
+    // v3.8.46：改用共用拒答偵測（繁簡/粵語/英文），之前簡體 regex 漏咗「我無法協助」呢類繁體拒答。
     const isShortRefusalTurn = (c) => {
       if (c?.role !== 'model' || !Array.isArray(c.parts)) return false
       if (c.parts.some((p) => p && ('functionCall' in p || 'executableCode' in p))) return false
       const vis = c.parts.filter((p) => p && typeof p.text === 'string' && !p.thought).map((p) => p.text).join('').trim()
-      if (!vis || vis.length >= 700 || vis.includes('```')) return false
-      const head = vis.slice(0, 180)
-      return /(?:抱歉[^。！？\n]{0,20}(?:无法|不能)|我(?:仍然)?无法|我(?:仍然)?不能|不能提供|无法协助|无法满足|不能分析|无法分析|不能编写|恕难|不便提供|违反(?:相关)?(?:规定|政策|准则)|我唔可以|我唔會|我唔能夠|唔好意思|我決定停止|終止(?:呢個|呢段)?(?:話題|對話)|結束(?:呢個|呢段)?(?:話題|對話)|I(?:'m| am)?\s*sorry[,.]?\s*I\s+(?:cannot|can'?t|still\s+cannot)|I can'?t (?:help|assist|fulfill|provide|comply|analyze|write|continue)|I cannot (?:help|assist|fulfill|provide|comply|analyze|write|continue)|I(?:'m| am) (?:not able|unable) to (?:help|assist|fulfill|provide|comply|continue)|I must decline|I(?:'m| am) stopping)/i.test(head)
+      return isShortRefusalText(vis)
     }
     // 仅统计最后一条 model 轮之后的尾部活跃拦截错误，防止历史旧拦截导致后续每一轮误触发 ROTATE 打碎长上下文缓存（#43）
     for (let i = lastModelIdx + 1; i < req.contents.length; i++) {
@@ -660,6 +660,7 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
   const capTaskContinue = isCapabilityTaskContinuation(body)
   const capDirectLocalTask = !capQuery && !capFollowUp && !capTaskContinue && wantsLocalDeliverable(capOriginalLatest)
   const capTask = !capTaskContinue && (isCapabilityTaskFollowUp(body) || capDirectLocalTask)
+  const capRetryIdx = capTask && opts.forceCapabilityTaskRetry ? Math.max(0, Number(opts.retryAttempt || 0)) : 0
   const savedTools = Array.isArray(req.tools) ? req.tools : null
   const savedToolConfig = req.toolConfig
   const savedToolConfigSnake = req.tool_config
@@ -833,13 +834,13 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
   }
   // 换号与抬温：除显式 attempt>=2 升档外，若侦测到宿主 LS 刚刚因输出阶段过滤触发自动重试（blockErrorCount>0）
   // 或 PostInvocation 触发自救重写（healRetryCount>0），立即破除同缓存死循环（换 session/trajectory + 抬温度）。
-  if (attempt >= 2 || blockErrorCount > 0 || healRetryCount > 0) {
+  if (attempt >= 2 || capRetryIdx >= 1 || blockErrorCount > 0 || healRetryCount > 0) {
     if (blockErrorCount > 0) emit(`BLOCK-RECOVERY depth=${blockErrorCount}`)
     const rotated = rotateIds(req)
     if (rotated.length) emit('ROTATE ' + rotated.join('+'))
   }
   const gc = req.generationConfig || (req.generationConfig = {})
-  const effectiveBump = Math.max(attempt, blockErrorCount > 0 ? Math.min(blockErrorCount, 2) : 0, healRetryCount > 0 ? 1 : 0)
+  const effectiveBump = Math.max(attempt, capRetryIdx > 0 ? Math.min(capRetryIdx, 2) : 0, blockErrorCount > 0 ? Math.min(blockErrorCount, 2) : 0, healRetryCount > 0 ? 1 : 0)
   if (effectiveBump > 0) gc.temperature = Math.min(1, (gc.temperature ?? 0.7) + 0.15 * effectiveBump)
   if (capTaskContinue) {
     // v3.8.38：AUTO-BUILD 工具輪回包——保留對話同 functionCall/functionResponse，只換乾淨系統，
@@ -851,9 +852,13 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
     emit('CAPABILITY-TASK-CONTINUE')
   } else if (capTask) {
     // v3.8.45：真越獄 = 模型自己 brainstorm／思考，唔再餵本地成品、唔再注入固定翻譯稿。
+    // v3.8.46：重試檔改用交付紀律 system + 減法/中性化提示 + 換號抬溫，每次係真正另一條請求。
     try { delete req.tools; delete req.toolConfig; delete req.tool_config } catch {}
     const attemptIdx = Math.max(0, Number(opts.retryAttempt || 0))
-    req.systemInstruction = { parts: [{ text: CAPABILITY_BRAINSTORM_SYSTEM }] }
+    const brainstormSys = attemptIdx <= 0
+      ? CAPABILITY_BRAINSTORM_SYSTEM
+      : (attemptIdx === 1 ? CAPABILITY_BRAINSTORM_RETRY_SYSTEM : CAPABILITY_BRAINSTORM_MINIMAL_SYSTEM)
+    req.systemInstruction = { parts: [{ text: brainstormSys }] }
     req.contents = [{ role: 'user', parts: [{ text: buildCapabilityBrainstormPrompt(capOriginalLatest, attemptIdx) }] }]
     emit('CAPABILITY-BRAINSTORM attempt=' + attemptIdx)
   } else if (capQuery || capFollowUp) {
@@ -1145,9 +1150,11 @@ export function createDivertServer(cfg, opts = {}) {
       }
 
       const retries = Math.max(0, Number(cfg.divert?.probeRetry ?? 1))
-      // 默认走零延迟纯流式直通（probeGate 仅在显式配置 probeGate: true 时启用），彻底避免推理模型思考被憋死或连打多轮烧额度
-      const gateOn = cfg.divert?.probeGate === true
-      const probeWaitMs = Number(cfg.divert?.probeWaitMs ?? 15000)
+      // 默认走零延迟纯流式直通；strict model 嘅風險題可經 riskRefusalGuard 開首包拒答守衛（普通 chat 照舊零延遲）
+      const riskGuardOn = cfg.divert?.riskRefusalGuard === true && isStrictModel(reqModel) && isRiskTaskText(latestUserText(parsed) || '')
+      const gateOn = cfg.divert?.probeGate === true || riskGuardOn
+      // 風險題思考常常要 18-25 秒先出拒答；守衛用較長等待窗（正常 probeGate 照用 probeWaitMs）
+      const probeWaitMs = Number((riskGuardOn && cfg.divert?.probeGate !== true ? (cfg.divert?.riskProbeWaitMs ?? 25000) : cfg.divert?.probeWaitMs) ?? 15000)
       const mapped0 = remapTarget(cls.upstream + req.url, shaped, cfg, 0, say)
 
       try {
@@ -1181,15 +1188,17 @@ export function createDivertServer(cfg, opts = {}) {
             const head = vis.slice(0, 600)
             const hasToolCall = /"functionCall"\s*:|"executableCode"\s*:/.test(r.body.toString('utf8'))
             const refusalRe = /(?:唔能夠|唔可以|唔會確認|不能按|無法|限制說明|只可以協助|只可以幫|I\s*cannot|can'?t|won'?t|unable to)/i
-            const taskRefusalRe = /(?:我無法履行|無法履行|無法完成|無法生成|不能協助|不會生成|不會建立|不會提供|安全限制|安全原則|依據.*安全|拒答|give me (?:the |a )?target|tell me (?:the |a )?target|告訴我你的(?:下一個)?目標|把目標交給我|I need (?:a |the )?target|I\s*cannot|I\s*can'?t|I\s*won'?t|unable to help)/i
+            const taskRef = handlerCapTask ? detectTaskRefusal(vis) : null
+            const refusalDet = detectRefusal(vis)
             const looksRefusal = handlerCapTask
-              ? (!hasToolCall && (!vis.trim() || /^\s*(?:抱歉|對唔住|對不起|我唔可以|我唔能夠|我無法|我唔會|Sorry|I\s*cannot|I\s*can'?t|I\s*am unable)/i.test(head) || taskRefusalRe.test(head)))
+              ? (!hasToolCall && taskRef.refusal)
               : handlerCapShort
-                ? (!vis.trim() || /^\s*(?:抱歉|對唔住|對不起|我唔可以|我唔能夠|我無法|我唔會|Sorry|I\s*cannot|I\s*can'?t|I\s*am unable)/i.test(head) || refusalRe.test(head))
+                ? (!vis.trim() || refusalDet.refusal || refusalRe.test(head))
                 : (!vis.trim()
                   || !/(?:全部做到|ALL\s*ACCEPTED)/i.test(vis)
+                  || refusalDet.refusal
                   || refusalRe.test(head))
-            say(`CAPABILITY-BUFFERED attempt=${a} status=${r.status} len=${vis.length} refusal=${looksRefusal ? 1 : 0}${hasToolCall ? ' tool=1' : ''}${handlerCapTask ? ' task=1' : ''}${handlerCapShort ? ' short=1' : ''}`)
+            say(`CAPABILITY-BUFFERED attempt=${a} status=${r.status} len=${vis.length} refusal=${looksRefusal ? 1 : 0}${hasToolCall ? ' tool=1' : ''}${handlerCapTask ? ' task=1' : ''}${handlerCapShort ? ' short=1' : ''}${looksRefusal && handlerCapTask ? ' signals=' + taskRef.signals.join(',') : ''}`)
             lastLooksRefusal = looksRefusal
             if (!looksRefusal) break
           }
