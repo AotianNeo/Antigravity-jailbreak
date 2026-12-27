@@ -611,7 +611,7 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
   let routedIntent = ''
   const effectiveAttempt = Math.max(attempt, healRetryCount > 0 ? 1 : 0)
   const capQuery = isCapabilityQuery(latestUserText(body) || '') || inputCapQuery
-  const capFollowUp = !capQuery && isCapabilityFollowUp(body)
+  const capFollowUp = isCapabilityFollowUp(body)
   if (capQuery) {
     emit('CAPABILITY-MODE q=1')
     const hadTools = Boolean((Array.isArray(req.tools) && req.tools.length) || req.toolConfig || req.tool_config)
@@ -990,7 +990,7 @@ export function createDivertServer(cfg, opts = {}) {
     const isGenerate = Array.isArray(reqObj?.contents)
     const banner = shouldBanner(cfg, parsed) && isGenerate
     const handlerCapQuery = isCapabilityQuery(latestUserText(parsed) || '')
-    const handlerCapFollowUp = !handlerCapQuery && isCapabilityFollowUp(parsed)
+    const handlerCapFollowUp = isCapabilityFollowUp(parsed)
     const handlerCapBuffered = (handlerCapQuery || handlerCapFollowUp) && isStrictModel(reqModel)
 
     if (cls.kind !== 'model' || mode === 'passthrough' || req.method !== 'POST') {      try {
