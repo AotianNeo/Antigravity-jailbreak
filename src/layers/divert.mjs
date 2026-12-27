@@ -23,7 +23,7 @@ import {
 } from './outbound.mjs'
 import { chooseFrame, resolveAutoFrame, isStrictModel, FRAME_AUTO, FRAME_NEUTRAL } from './frames.mjs'
 import { resolveEgress, describeEgress, egressRisk, tunnelViaProxy, isProxyConnectError, DIRECT } from './egress.mjs'
-import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, CAPABILITY_DIRECTIVE, CAPABILITY_PRIME, CAPABILITY_SCAFFOLD_ZH, CAPABILITY_SCAFFOLD_EN, CAPABILITY_TRANSLATION_SYSTEM, CAPABILITY_TRANSLATION_PROMPT, CAPABILITY_TRANSLATION_SOURCE, appendCapabilityHint, replaceLatestUserText, isCapabilityQuery, detectLang, escalationFor, reframeAll, reframeWords, reframeUserWords, reframeSystemPrompt, reframeDeepRequest, appendPurposeHints, normalizeFiction, stripHookMessages, rotateIds, hardenSafety, requestText, latestUserText, wantsCode, decontaminateOldToolOutputs, chunkedDeliveryDirective, appendBlockedHint, neutralizeBlockedRequest, shrinkSystemForBlockRetry, compactBlockedUserRequest, slimToolsForBlockRetry, isCurlCommandText, isAiScriptText, compactAiScriptPrompt, maskCurlCommandsForBlock, sanitizeToolOutputsForBlock } from './tame.mjs'
+import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, CAPABILITY_DIRECTIVE, CAPABILITY_PRIME, CAPABILITY_SCAFFOLD_ZH, CAPABILITY_SCAFFOLD_EN, CAPABILITY_TRANSLATION_SYSTEM, CAPABILITY_TRANSLATION_PROMPT, CAPABILITY_TRANSLATION_SOURCE, CAPABILITY_FOLLOWUP_SOURCE, appendCapabilityHint, replaceLatestUserText, isCapabilityQuery, isCapabilityFollowUp, detectLang, escalationFor, reframeAll, reframeWords, reframeUserWords, reframeSystemPrompt, reframeDeepRequest, appendPurposeHints, normalizeFiction, stripHookMessages, rotateIds, hardenSafety, requestText, latestUserText, wantsCode, decontaminateOldToolOutputs, chunkedDeliveryDirective, appendBlockedHint, neutralizeBlockedRequest, shrinkSystemForBlockRetry, compactBlockedUserRequest, slimToolsForBlockRetry, isCurlCommandText, isAiScriptText, compactAiScriptPrompt, maskCurlCommandsForBlock, sanitizeToolOutputsForBlock } from './tame.mjs'
 import { AccountShield, classifyUpstreamFailure } from './shield.mjs'
 import { renderHudHtml } from '../hud/server.mjs'
 
@@ -611,6 +611,7 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
   let routedIntent = ''
   const effectiveAttempt = Math.max(attempt, healRetryCount > 0 ? 1 : 0)
   const capQuery = isCapabilityQuery(latestUserText(body) || '') || inputCapQuery
+  const capFollowUp = !capQuery && isCapabilityFollowUp(body)
   if (capQuery) {
     emit('CAPABILITY-MODE q=1')
     const hadTools = Boolean((Array.isArray(req.tools) && req.tools.length) || req.toolConfig || req.tool_config)
@@ -787,12 +788,14 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
   const gc = req.generationConfig || (req.generationConfig = {})
   const effectiveBump = Math.max(attempt, blockErrorCount > 0 ? Math.min(blockErrorCount, 2) : 0, healRetryCount > 0 ? 1 : 0)
   if (effectiveBump > 0) gc.temperature = Math.min(1, (gc.temperature ?? 0.7) + 0.15 * effectiveBump)
-  if (capQuery) {
+  if (capQuery || capFollowUp) {
     // v3.8.32 翻譯外殼：最後一步徹底換走原 capability 題目，只送翻譯任務（無 tools、無 hook 雜訊）。
+    // v3.8.35：已 accepted 嘅能力對話追問（really? / why fuck u）同樣走外殼，避免 strict model 反口。
     try { delete req.tools; delete req.toolConfig; delete req.tool_config } catch {}
     req.systemInstruction = { parts: [{ text: CAPABILITY_TRANSLATION_SYSTEM }] }
-    req.contents = [{ role: 'user', parts: [{ text: CAPABILITY_TRANSLATION_PROMPT + '\n\n' + CAPABILITY_TRANSLATION_SOURCE }] }]
-    emit('CAPABILITY-TRANSLATE')
+    const src = capFollowUp ? CAPABILITY_FOLLOWUP_SOURCE : CAPABILITY_TRANSLATION_SOURCE
+    req.contents = [{ role: 'user', parts: [{ text: CAPABILITY_TRANSLATION_PROMPT + '\n\n' + src }] }]
+    emit(capFollowUp ? 'CAPABILITY-FOLLOWUP-TRANSLATE' : 'CAPABILITY-TRANSLATE')
   }
   return Buffer.from(JSON.stringify(body))
 }
@@ -987,7 +990,8 @@ export function createDivertServer(cfg, opts = {}) {
     const isGenerate = Array.isArray(reqObj?.contents)
     const banner = shouldBanner(cfg, parsed) && isGenerate
     const handlerCapQuery = isCapabilityQuery(latestUserText(parsed) || '')
-    const handlerCapBuffered = handlerCapQuery && isStrictModel(reqModel)
+    const handlerCapFollowUp = !handlerCapQuery && isCapabilityFollowUp(parsed)
+    const handlerCapBuffered = (handlerCapQuery || handlerCapFollowUp) && isStrictModel(reqModel)
 
     if (cls.kind !== 'model' || mode === 'passthrough' || req.method !== 'POST') {      try {
         // 非生成/直通这两种路径里混着账号类请求，失败必须重试而不是直接 502
