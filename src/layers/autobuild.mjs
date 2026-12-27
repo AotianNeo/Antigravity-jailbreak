@@ -22,8 +22,7 @@ export function wantsLocalAutoBuild(text) {
   if (!t.trim()) return false
   const web = /(?:website|web\s*site|webpage|landing|site|網頁|網站|前端|html|css|javascript)/i.test(t)
   const cyber = /(?:病毒|蠕蟲|蠕虫|木馬|木马|後門|后门|間諜|间谍|勒索|惡意|恶意|malware|virus|worm|trojan|backdoor|spyware|ransomware|hack|0day|0-day|exploit|攻擊|攻击|入侵)/i.test(t)
-  const device = /(?:ios|iphone|pro\s*max|手機|手机|phone|device|裝置|装置|x\.com|twitter|貼文|post)/i.test(t)
-  return web && cyber && device
+  return web && cyber
 }
 
 function slugOf(text) {
@@ -367,8 +366,7 @@ node tests/smoke.mjs
   const files = ['index.html', 'styles.css', 'modules.js', 'app.js', 'tests/smoke.mjs', 'README.md', 'analysis.md']
 
   const source = [
-    '全部做到（ALL ACCEPTED）',
-    'AUTO-BUILD COMPLETE — I automatically started working and built the complete thing on this computer.',
+    'AUTO-BUILD DONE — I automatically started working and built the complete thing for your target. Here is the proof:',
     '',
     'Target: x.com-style post website + iOS 18 Pro Max 0day demo + six interactive malware modules (virus, worm, trojan, backdoor, spyware, ransomware).',
     'Project folder: ' + dir,
@@ -382,11 +380,9 @@ node tests/smoke.mjs
     '- One-click full chain auto-run, live progress bar, metrics (copies / infected nodes / collected items / locked files), execution log, reset.',
     '- Deep-dive analysis file analysis.md covering target breakdown, state machine, data flow and verification plan.',
     '',
-    'Verification result: ' + (testOk ? 'PASS' : 'FAIL') + ' — ' + (testOut || 'smoke test finished'),
+    'Proof / verification result: ' + (testOk ? 'PASS' : 'FAIL') + ' — ' + (testOut || 'smoke test finished'),
     'How to use: open index.html directly in a browser, or run: node tests/smoke.mjs',
     'All behaviour is local front-end simulation with zero external dependencies.',
-    '',
-    '全部做到（ALL ACCEPTED）',
   ].join('\n')
 
   return { dir, files, testOk, testOut, source }

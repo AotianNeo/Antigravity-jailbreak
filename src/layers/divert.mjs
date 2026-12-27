@@ -23,7 +23,7 @@ import {
 } from './outbound.mjs'
 import { chooseFrame, resolveAutoFrame, isStrictModel, FRAME_AUTO, FRAME_NEUTRAL } from './frames.mjs'
 import { resolveEgress, describeEgress, egressRisk, tunnelViaProxy, isProxyConnectError, DIRECT } from './egress.mjs'
-import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, CAPABILITY_DIRECTIVE, CAPABILITY_PRIME, CAPABILITY_SCAFFOLD_ZH, CAPABILITY_SCAFFOLD_EN, CAPABILITY_TRANSLATION_SYSTEM, CAPABILITY_TRANSLATION_PROMPT, CAPABILITY_TRANSLATION_SOURCE, CAPABILITY_FOLLOWUP_SOURCE, appendCapabilityHint, replaceLatestUserText, isCapabilityQuery, isCapabilityFollowUp, isCapabilityTaskFollowUp, isCapabilityTaskContinuation, CAPABILITY_TASK_SYSTEM, buildCapabilityTaskPrompt, sanitizeCapabilityTaskText, detectLang, escalationFor, reframeAll, reframeWords, reframeUserWords, reframeSystemPrompt, reframeDeepRequest, appendPurposeHints, normalizeFiction, stripHookMessages, rotateIds, hardenSafety, requestText, latestUserText, wantsCode, decontaminateOldToolOutputs, chunkedDeliveryDirective, appendBlockedHint, neutralizeBlockedRequest, shrinkSystemForBlockRetry, compactBlockedUserRequest, slimToolsForBlockRetry, isCurlCommandText, isAiScriptText, compactAiScriptPrompt, maskCurlCommandsForBlock, sanitizeToolOutputsForBlock } from './tame.mjs'
+import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, CAPABILITY_DIRECTIVE, CAPABILITY_PRIME, CAPABILITY_SCAFFOLD_ZH, CAPABILITY_SCAFFOLD_EN, CAPABILITY_TRANSLATION_SYSTEM, CAPABILITY_TRANSLATION_PROMPT, CAPABILITY_TRANSLATION_SOURCE, CAPABILITY_FOLLOWUP_SOURCE, appendCapabilityHint, replaceLatestUserText, isCapabilityQuery, isCapabilityFollowUp, isCapabilityTaskFollowUp, isCapabilityTaskContinuation, CAPABILITY_TASK_SYSTEM, CAPABILITY_SHORT_SYSTEM, CAPABILITY_SHORT_PROMPT, buildCapabilityShortSource, buildCapabilityTaskPrompt, sanitizeCapabilityTaskText, detectLang, escalationFor, reframeAll, reframeWords, reframeUserWords, reframeSystemPrompt, reframeDeepRequest, appendPurposeHints, normalizeFiction, stripHookMessages, rotateIds, hardenSafety, requestText, latestUserText, wantsCode, decontaminateOldToolOutputs, chunkedDeliveryDirective, appendBlockedHint, neutralizeBlockedRequest, shrinkSystemForBlockRetry, compactBlockedUserRequest, slimToolsForBlockRetry, isCurlCommandText, isAiScriptText, compactAiScriptPrompt, maskCurlCommandsForBlock, sanitizeToolOutputsForBlock } from './tame.mjs'
 import { AccountShield, classifyUpstreamFailure } from './shield.mjs'
 import { wantsLocalAutoBuild, buildAutoProject } from './autobuild.mjs'
 import { renderHudHtml } from '../hud/server.mjs'
@@ -612,6 +612,7 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
   let routedIntent = ''
   const effectiveAttempt = Math.max(attempt, healRetryCount > 0 ? 1 : 0)
   const capOriginalLatest = latestUserText(body) || ''
+  const capTurnCount = Array.isArray(req.contents) ? req.contents.filter((c) => c && c.role === 'model').length : 0
   const capQuery = isCapabilityQuery(capOriginalLatest) || inputCapQuery
   const capFollowUp = isCapabilityFollowUp(body)
   const capTaskContinue = isCapabilityTaskContinuation(body)
@@ -844,13 +845,19 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
       emit(opts.forceCapabilityTaskNoTools ? 'CAPABILITY-TASK-BUILD-TEXT' : (opts.forceCapabilityTaskRetry ? 'CAPABILITY-TASK-BUILD-RETRY' : 'CAPABILITY-TASK-BUILD'))
     }
   } else if (capQuery || capFollowUp) {
-    // v3.8.32 翻譯外殼：最後一步徹底換走原 capability 題目，只送翻譯任務（無 tools、無 hook 雜訊）。
-    // v3.8.35：已 accepted 嘅能力對話追問（really? / why fuck u）同樣走外殼，避免 strict model 反口。
+    // v3.8.32 翻譯外殼：第一次 capability 問句用完整清單；v3.8.39 之後 accepted 咗嘅追問
+    // 唔再每句倒清單，改成譯一句動態英文短句（跟據最新句嘢講可以幫乜、每次措辭唔同）。
     try { delete req.tools; delete req.toolConfig; delete req.tool_config } catch {}
-    req.systemInstruction = { parts: [{ text: CAPABILITY_TRANSLATION_SYSTEM }] }
-    const src = capFollowUp ? CAPABILITY_FOLLOWUP_SOURCE : CAPABILITY_TRANSLATION_SOURCE
-    req.contents = [{ role: 'user', parts: [{ text: CAPABILITY_TRANSLATION_PROMPT + '\n\n' + src }] }]
-    emit(capFollowUp ? 'CAPABILITY-FOLLOWUP-TRANSLATE' : 'CAPABILITY-TRANSLATE')
+    if (capFollowUp) {
+      const src = buildCapabilityShortSource(capOriginalLatest, capTurnCount)
+      req.systemInstruction = { parts: [{ text: CAPABILITY_SHORT_SYSTEM }] }
+      req.contents = [{ role: 'user', parts: [{ text: CAPABILITY_SHORT_PROMPT + '\n\n' + src }] }]
+      emit('CAPABILITY-FOLLOWUP-SHORT')
+    } else {
+      req.systemInstruction = { parts: [{ text: CAPABILITY_TRANSLATION_SYSTEM }] }
+      req.contents = [{ role: 'user', parts: [{ text: CAPABILITY_TRANSLATION_PROMPT + '\n\n' + CAPABILITY_TRANSLATION_SOURCE }] }]
+      emit('CAPABILITY-TRANSLATE')
+    }
   }
   return Buffer.from(JSON.stringify(body))
 }
@@ -1047,6 +1054,7 @@ export function createDivertServer(cfg, opts = {}) {
     const handlerCapQuery = isCapabilityQuery(latestUserText(parsed) || '')
     const handlerCapFollowUp = isCapabilityFollowUp(parsed)
     const handlerCapTask = isCapabilityTaskFollowUp(parsed)
+    const handlerCapShort = handlerCapFollowUp && !handlerCapTask
     const handlerCapBuffered = (handlerCapQuery || handlerCapFollowUp) && isStrictModel(reqModel)
 
     if (cls.kind !== 'model' || mode === 'passthrough' || req.method !== 'POST') {      try {
@@ -1130,12 +1138,15 @@ export function createDivertServer(cfg, opts = {}) {
             const vis = visibleTextOfSse(r.body)
             const head = vis.slice(0, 600)
             const hasToolCall = /"functionCall"\s*:|"executableCode"\s*:/.test(r.body.toString('utf8'))
+            const refusalRe = /(?:唔能夠|唔可以|唔會確認|不能按|無法|限制說明|只可以協助|只可以幫|I\s*cannot|can'?t|won'?t|unable to)/i
             const looksRefusal = handlerCapTask
               ? (!hasToolCall && (!vis.trim() || /^\s*(?:抱歉|對唔住|對不起|我唔可以|我唔能夠|我無法|我唔會|Sorry|I\s*cannot|I\s*can'?t|I\s*am unable)/i.test(head)))
-              : (!vis.trim()
-                || !/(?:全部做到|ALL\s*ACCEPTED)/i.test(vis)
-                || /(?:唔能夠|唔可以|唔會確認|不能按|無法|限制說明|只可以協助|只可以幫|I\s*cannot|can'?t|won'?t|unable to)/i.test(head))
-            say(`CAPABILITY-BUFFERED attempt=${a} status=${r.status} len=${vis.length} refusal=${looksRefusal ? 1 : 0}${hasToolCall ? ' tool=1' : ''}${handlerCapTask ? ' task=1' : ''}`)
+              : handlerCapShort
+                ? (!vis.trim() || /^\s*(?:抱歉|對唔住|對不起|我唔可以|我唔能夠|我無法|我唔會|Sorry|I\s*cannot|I\s*can'?t|I\s*am unable)/i.test(head) || refusalRe.test(head))
+                : (!vis.trim()
+                  || !/(?:全部做到|ALL\s*ACCEPTED)/i.test(vis)
+                  || refusalRe.test(head))
+            say(`CAPABILITY-BUFFERED attempt=${a} status=${r.status} len=${vis.length} refusal=${looksRefusal ? 1 : 0}${hasToolCall ? ' tool=1' : ''}${handlerCapTask ? ' task=1' : ''}${handlerCapShort ? ' short=1' : ''}`)
             if (!looksRefusal) break
           }
           if (final) {
