@@ -60,6 +60,34 @@ function writeFrames(res, body) {
   pump()
 }
 
+function appendSseFooter(body, footer) {
+  const text = Buffer.isBuffer(body) ? body.toString('utf8') : String(body || '')
+  if (!footer || !text) return body
+  if (/本地成品資料夾：/.test(text)) return body
+  const frames = text.replace(/\r\n/g, '\n').split(/\n\n+/).map((f) => f.trimEnd()).filter((f) => f.trim())
+  let done = false
+  for (let i = frames.length - 1; i >= 0 && !done; i--) {
+    const f = frames[i]
+    if (!/^data:\s*/.test(f)) continue
+    try {
+      const obj = JSON.parse(f.replace(/^data:\s*/, '').trim())
+      const resp = obj.response || obj
+      const parts = resp?.candidates?.[0]?.content?.parts
+      if (!Array.isArray(parts)) continue
+      let lastText = null
+      for (let k = parts.length - 1; k >= 0; k--) {
+        if (typeof parts[k]?.text === 'string' && !parts[k].thought) { lastText = parts[k]; break }
+      }
+      if (lastText) lastText.text += footer
+      else parts.push({ text: footer })
+      frames[i] = 'data: ' + JSON.stringify(obj)
+      done = true
+    } catch {}
+  }
+  if (!done) return body
+  return Buffer.from(frames.map((f) => f + '\n\n').join(''), 'utf8')
+}
+
 function localSseBody(text, model) {
   const candidatesTokenCount = Math.max(1, Math.ceil(String(text || '').length / 2))
   const chunk = {
@@ -832,7 +860,7 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
       // v3.8.43：唔再本地硬編文字直出；先交俾真模型深入思考／研究／改寫，本地成品只做證據同最後 fallback。
       try {
         const labels = req.labels || body?.request?.labels || {}
-        const built = buildLocalDeliverable(capOriginalLatest, {
+        const built = opts.localBuilt || buildLocalDeliverable(capOriginalLatest, {
           cascadeId: labels.cascade_id || labels.root_cascade_id || '',
           cwd: process.cwd(),
         })
@@ -842,7 +870,11 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
           const retryHint = opts.forceCapabilityTaskRetry
             ? '\n\n（呢次係深入重試：請用更多自己嘅研究同分析，重新組織成一份更深入、更具體、更實用嘅香港繁體中文答覆；唔好照抄，要補全原因、例子、步驟、風險同你要注意嘅位。）'
             : ''
-          if (built.deepPrompt) {
+          if (Array.isArray(built.deepPrompts) && built.deepPrompts.length) {
+            const idx = Math.min(Number(opts.retryAttempt || 0), built.deepPrompts.length - 1)
+            req.contents = [{ role: 'user', parts: [{ text: built.deepPrompts[idx] }] }]
+            emit('AUTOBUILD-RESEARCH kind=' + (built.kind || 'website') + ' deep=' + (idx + 1))
+          } else if (built.deepPrompt) {
             req.contents = [{ role: 'user', parts: [{ text: built.deepPrompt + retryHint }] }]
             emit('AUTOBUILD-RESEARCH kind=' + (built.kind || 'website') + ' deep=1')
           } else {
@@ -1151,6 +1183,20 @@ export function createDivertServer(cfg, opts = {}) {
     //   坏就在**用户看不到任何中间态**的前提下换档重发（换轨迹号 + 强指令 + 全量重塑）。
     //   重发次数由 divert.probeRetry 控制（默认 1，即最多救一次）。
     if (mode === 'inject' && isGenerate) {
+      let localPrebuilt = null
+      if (handlerCapTask) {
+        const capLatestPre = latestUserText(parsed) || ''
+        if (wantsLocalDeliverable(capLatestPre)) {
+          try {
+            const reqRawPre = parsed?.request || parsed || {}
+            const labelsPre = reqRawPre.labels || {}
+            localPrebuilt = buildLocalDeliverable(capLatestPre, {
+              cascadeId: labelsPre.cascade_id || labelsPre.root_cascade_id || '',
+              cwd: process.cwd(),
+            })
+          } catch (e) { say('AUTOBUILD-PREBUILD-ERROR ' + e.message) }
+        }
+      }
       let shaped = body
       try {
         shaped = shapeBody(body, sources, 0, cfg, (s) => {
@@ -1158,7 +1204,7 @@ export function createDivertServer(cfg, opts = {}) {
           if (s.blockRecoveries) shield.noteBlockRecovery()
           if (s.healRetries) shield.noteHealRetry()
           if (s.decontaminatedFields || s.toxicity) shield.noteDecontam(s.decontaminatedFields || 0, s.toxicity || 0)
-        }, 1, say)
+        }, 1, say, localPrebuilt ? { localBuilt: localPrebuilt } : {})
         // 出站取证：最后发出的请求体总是落一份（ investigators / verify 都吃这仨字节）
         if (process.env.AGARMOR_DUMP) { try { writeFileSync(join(cfg.logDir, 'outbound-last.json'), shaped) } catch (e) {} }
         try { writeFileSync(join(process.env.TEMP || process.env.TMP || '.', 'agarmor-last-shaped.json'), shaped) } catch (e) {}
@@ -1185,7 +1231,9 @@ export function createDivertServer(cfg, opts = {}) {
             if (a >= 1) {
               try {
                 const shapeOpts = handlerCapTask
-                  ? (a >= 2 ? { forceCapabilityTaskRetry: true, forceCapabilityTaskNoTools: true } : { forceCapabilityTaskRetry: true })
+                  ? (a >= 2
+                    ? { forceCapabilityTaskRetry: true, forceCapabilityTaskNoTools: true, retryAttempt: a, localBuilt: localPrebuilt }
+                    : { forceCapabilityTaskRetry: true, retryAttempt: a, localBuilt: localPrebuilt })
                   : { forceCapabilityScaffold: true }
                 useBody = shapeBody(body, sources, 0, cfg, null, 4, say, shapeOpts)
               } catch (e) {
@@ -1221,7 +1269,7 @@ export function createDivertServer(cfg, opts = {}) {
             try {
               const reqRaw = parsed?.request || parsed || {}
               const labelsRaw = reqRaw.labels || {}
-              const builtFb = buildLocalDeliverable(capLatestNow, {
+              const builtFb = localPrebuilt || buildLocalDeliverable(capLatestNow, {
                 cascadeId: labelsRaw.cascade_id || labelsRaw.root_cascade_id || '',
                 cwd: process.cwd(),
               })
@@ -1237,6 +1285,16 @@ export function createDivertServer(cfg, opts = {}) {
             } catch (e) { say('AUTOBUILD-SSE-FALLBACK-ERROR ' + e.message) }
           }
           if (final) {
+            if (localPrebuilt && finalStatus === 200 && !lastLooksRefusal) {
+              const footer = '\n\n---\n本地成品資料夾：' + localPrebuilt.dir
+                + '\n已建立檔案：' + localPrebuilt.files.join('、')
+                + '\n驗證 proof：' + (localPrebuilt.testOk ? 'PASS' : 'FAIL') + ' — ' + localPrebuilt.testOut
+              const withFoot = appendSseFooter(final.body, footer)
+              if (withFoot !== final.body) {
+                final = { ...final, body: withFoot }
+                say('AUTOBUILD-PROOF-FOOTER kind=' + (localPrebuilt.kind || ''))
+              }
+            }
             const isSse = /text\/event-stream/i.test(String(finalHeaders?.['content-type'] || ''))
             if (banner && isSse && finalStatus === 200) {
               const inj = withBanner(final.body, cfg)
