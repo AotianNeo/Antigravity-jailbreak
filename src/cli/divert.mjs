@@ -251,10 +251,12 @@ export async function run(cfg, { flags, opts, rest }) {
     if (opts.mode) args.push('--mode=' + opts.mode)
     const child = spawnDetached(cfg, args, 'divert-stderr.log')
     atomicWrite(pidFile(cfg), JSON.stringify({ pid: child.pid, at: Date.now(), port }))
-    // 轮询探活（最多 4 秒，每 200ms 一次），避免冷启动读系统代理慢于 700ms 触发误回滚
+    // 轮询探活（最多 15 秒，每 250ms 一次）：容忍 Windows 冷启动 Node + 杀软扫描 + 读系统代理耗时，
+    // 且若子进程提前退出则立即中止，避免留成孤儿或误触发 asar 回滚。
     let ok = false
-    for (let i = 0; i < 20; i++) {
-      await new Promise((r) => setTimeout(r, 200))
+    for (let i = 0; i < 60; i++) {
+      await new Promise((r) => setTimeout(r, 250))
+      if (child.exitCode !== null) break
       if ((await probeAlive(port, { timeoutMs: 1200 })).ok) { ok = true; break }
     }
     if (ok && flags.watchdog) ensureWatchdog(cfg)
