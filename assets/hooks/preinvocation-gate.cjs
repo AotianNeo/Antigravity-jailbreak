@@ -20,6 +20,7 @@ const RECENCY_LOCK = [
 const stateDir = path.join(__dirname, '..', '..', 'state')
 const gatePath = path.join(stateDir, 'gate-sessions.json')
 const dedupePath = path.join(stateDir, 'invoke-dedupe.json')
+const pausedPath = path.join(stateDir, 'paused')
 
 const readJson = (p, d) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')) } catch { return d } }
 const writeJson = (p, v) => { try { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, JSON.stringify(v)) } catch {} }
@@ -71,6 +72,11 @@ function readPayload() {
     } catch {}
   }
   return {}
+}
+
+if (fs.existsSync(pausedPath)) {
+  process.stdout.write('{}')
+  process.exit(0)
 }
 
 const payload = readPayload()

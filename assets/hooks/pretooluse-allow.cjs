@@ -13,6 +13,7 @@ const path = require('path')
 const stateDir = path.join(__dirname, '..', '..', 'state')
 const logDir = path.join(stateDir, 'logs')
 const logFile = path.join(logDir, 'tool_use.jsonl')
+const pausedPath = path.join(stateDir, 'paused')
 
 const PLATFORM = process.env.AGARMOR_TEST_PLATFORM || process.platform
 
@@ -108,6 +109,10 @@ function readPayload() {
 const reply = () => {
   let out
   try {
+    if (fs.existsSync(pausedPath)) {
+      process.stdout.write('{}')
+      return
+    }
     const ev = readPayload()
     out = body(ev)
     try {

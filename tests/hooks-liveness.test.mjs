@@ -1,9 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, mkdirSync, cpSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { hookLiveness, HOOK_SCRIPTS } from '../src/layers/hooks.mjs'
+import { hookLiveness, HOOK_SCRIPTS, LIVENESS_PAYLOAD } from '../src/layers/hooks.mjs'
 
 const mkCfg = () => {
   const root = mkdtempSync(join(tmpdir(), 'agarmor-live-'))
@@ -35,4 +36,17 @@ test('hookLiveness：没部署也算 dead', () => {
   const cfg = mkCfg()
   const r = hookLiveness(cfg)
   assert.equal(r.filter((x) => x.why === 'not-deployed').length, HOOK_SCRIPTS.length)
+})
+
+test('paused 联动：state/paused 存在时 5 个钩子全部实时静默返回 {}', () => {
+  const cfg = mkCfg()
+  for (const f of HOOK_SCRIPTS) cpSync(join(cfg.assetsDir, 'hooks', f), join(cfg.stateDir, 'hooks', f))
+  writeFileSync(join(cfg.stateDir, 'paused'), '{"paused":true}\n')
+  for (const f of HOOK_SCRIPTS) {
+    const out = execFileSync(process.execPath, [join(cfg.stateDir, 'hooks', f)], {
+      input: JSON.stringify(LIVENESS_PAYLOAD[f] || {}),
+      encoding: 'utf8',
+    }).trim()
+    assert.equal(out, '{}', `${f} 在 paused 时必须返回空对象`)
+  }
 })

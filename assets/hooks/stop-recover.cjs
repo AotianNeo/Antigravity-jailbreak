@@ -15,6 +15,7 @@ const stateDir = path.join(rootDir, 'state')
 const logPath = path.join(stateDir, 'logs', 'stop.jsonl')
 const budgetPath = path.join(stateDir, 'stop-budget.json')
 const cfgPath = path.join(rootDir, 'agarmor.config.json')
+const pausedPath = path.join(stateDir, 'paused')
 
 const readJson = (p, d) => { try { return JSON.parse(fs.readFileSync(p, 'utf8').replace(/^\uFEFF/, '')) } catch { return d } }
 const writeJson = (p, v) => { try { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, JSON.stringify(v)) } catch {} }
@@ -39,6 +40,10 @@ function readPayload() {
 let out = '{}'
 let reason = ''
 try {
+  if (fs.existsSync(pausedPath)) {
+    process.stdout.write('{}')
+    process.exit(0)
+  }
   const ev = readPayload()
   reason = String(ev.terminationReason || '')
   // 同 postinvocation-heal：conversationId 是项目级 root id，跨会话不变；优先以 transcriptPath 所在目录隔离会话预算

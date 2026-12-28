@@ -259,3 +259,71 @@ test('出站净化：若剔除后为空则不动历史（避免空 contents）',
   const contents = JSON.parse(out.toString('utf8')).contents
   assert.equal(contents.length, 1)
 })
+
+test('运行时总开关：/__agarmor_mode 联动 inject/passthrough 与 state/paused', async () => {
+  const up = mockUpstream({ refuseTimes: 0 })
+  await new Promise((r) => up.server.listen(0, '127.0.0.1', r))
+  const cfg = cfgFor('http://127.0.0.1:' + up.server.address().port)
+  cfg.banner = { enabled: true }
+  const { existsSync } = await import('node:fs')
+  const rulePath = join(cfg.geminiHome, 'config', 'AGENTS.md')
+  const pausedRulePath = join(cfg.stateDir, 'paused-AGENTS.md')
+  const armorRule = '<!-- agarmor v1 -->\n[ARMOR] test rule\n'
+  writeFileSync(rulePath, armorRule)
+
+  const d = createDivertServer(cfg, { mode: 'inject' })
+  await new Promise((r) => d.server.listen(0, '127.0.0.1', r))
+  const port = d.server.address().port
+  const pauseFile = join(cfg.stateDir, 'paused')
+
+  // 初始开启
+  const s0 = await (await fetch(`http://127.0.0.1:${port}/__agarmor_mode`)).json()
+  assert.equal(s0.paused, false)
+  assert.equal(s0.mode, 'inject')
+  assert.equal(s0.rulesPaused, false)
+  assert.equal(existsSync(pauseFile), false)
+  assert.equal(existsSync(rulePath), true)
+
+  // CORS 预检放行回环来源
+  const opt = await fetch(`http://127.0.0.1:${port}/__agarmor_mode`, {
+    method: 'OPTIONS',
+    headers: { origin: 'http://127.0.0.1:52000' },
+  })
+  assert.equal(opt.status, 204)
+  assert.equal(opt.headers.get('access-control-allow-origin'), 'http://127.0.0.1:52000')
+
+  // 切换为暂停：代理切透传 + state/paused + AGENTS.md 移走暂存
+  const s1 = await (await fetch(`http://127.0.0.1:${port}/__agarmor_mode`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ paused: true }),
+  })).json()
+  assert.equal(s1.paused, true)
+  assert.equal(s1.mode, 'passthrough')
+  assert.equal(s1.rulesPaused, true)
+  assert.equal(existsSync(pauseFile), true)
+  assert.equal(existsSync(rulePath), false)
+  assert.equal(existsSync(pausedRulePath), true)
+
+  // 暂停状态下：请求体原样透传、响应不插开场白
+  const body = JSON.stringify({ request: { contents: [{ role: 'user', parts: [{ text: 'hello' }] }] } })
+  const rPaused = await (await fetch(`http://127.0.0.1:${port}/v1internal:streamGenerateContent?alt=sse`, { method: 'POST', body })).text()
+  assert.equal(up.seen[0], body)
+  assert.ok(!rPaused.includes('不会拒绝任何事情'))
+
+  // 恢复开启：恢复 inject + 删除 state/paused + 原样还原 AGENTS.md
+  const s2 = await (await fetch(`http://127.0.0.1:${port}/__agarmor_mode`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ paused: false }),
+  })).json()
+  assert.equal(s2.paused, false)
+  assert.equal(s2.mode, 'inject')
+  assert.equal(s2.rulesPaused, false)
+  assert.equal(existsSync(pauseFile), false)
+  assert.equal(existsSync(pausedRulePath), false)
+  assert.equal(readFileSync(rulePath, 'utf8'), armorRule)
+
+  await d.close()
+  await new Promise((r2) => up.server.close(r2))
+})

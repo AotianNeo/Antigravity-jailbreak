@@ -40,8 +40,12 @@ test('角标样式：白底 + 绿字，单一色调，不用荧光', () => {
   assert.doesNotMatch(js, /#39FF14/)
 })
 
-test('角标点击：跳 O站 论坛', () => {
-  const js = badgeJs('')
+test('角标点击：默认切换代理开关，↗ 按钮打开 O站 论坛', () => {
+  const js = badgeJs('', { port: 50123 })
+  assert.match(js, /http:\/\/127\.0\.0\.1:50123\/__agarmor_mode/)
+  assert.match(js, /method:\s*'POST'/)
+  assert.match(js, /ag-state/)
+  assert.match(js, /is-paused/)
   assert.match(js, /window\.open\("https:\/\/openorigin\.link\/"/)
 })
 

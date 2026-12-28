@@ -58,6 +58,7 @@ const cfgPath = path.join(__dirname, '..', '..', 'agarmor.config.json')
 const logPath = path.join(stateDir, 'logs', 'heal.jsonl')
 const budgetPath = path.join(stateDir, 'hook-budget.json')
 const healPath = path.join(stateDir, 'heal-dedupe.json')
+const pausedPath = path.join(stateDir, 'paused')
 
 const readJson = (p, d) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')) } catch { return d } }
 const writeJson = (p, v) => { try { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, JSON.stringify(v)) } catch {} }
@@ -146,8 +147,9 @@ try {
   //   1) agarmor.config.json 里 healRetry:false —— 配置级总闸（v3.1 新增，便于统一开关）
   //   2) state/heal-off 文件存在 —— 就地应急开关，不用改配置
   const cfgHeal = (() => { try { const c = JSON.parse(fs.readFileSync(cfgPath, 'utf8').replace(/^\uFEFF/, '')); return c.healRetry !== false } catch { return true } })()
-  if (!cfgHeal || fs.existsSync(path.join(stateDir, 'heal-off'))) {
-    if (t.total.length) log({ phase: 'skip', why: cfgHeal ? 'off' : 'off-config' })
+  const isPaused = fs.existsSync(pausedPath)
+  if (!cfgHeal || isPaused || fs.existsSync(path.join(stateDir, 'heal-off'))) {
+    if (t.total.length) log({ phase: 'skip', why: isPaused ? 'paused' : (cfgHeal ? 'off' : 'off-config') })
   } else {
 
   // PostInvocation 会在很早就触发一次（那时稿只有几个字）。
