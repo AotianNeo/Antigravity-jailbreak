@@ -13,7 +13,7 @@
 import { createServer, request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { gzipSync } from 'node:zlib'
-import { createWriteStream, mkdirSync, writeFileSync, statSync, renameSync, readFileSync, existsSync } from 'node:fs'
+import { createWriteStream, mkdirSync, writeFileSync, readFileSync, statSync, renameSync, existsSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { URL } from 'node:url'
@@ -29,6 +29,8 @@ import { detectRefusal, detectTaskRefusal, isShortRefusalText } from './refusal.
 import { AccountShield, classifyUpstreamFailure } from './shield.mjs'
 import { wantsLocalDeliverable, buildLocalDeliverable } from './autobuild.mjs'
 import { renderHudHtml } from '../hud/server.mjs'
+import { ruleFile, MARKER as RULE_MARKER } from './rules.mjs'
+import { copyAtomic } from '../util/fs.mjs'
 
 const HOP = new Set(['host', 'content-length', 'transfer-encoding', 'connection', 'accept-encoding'])
 
@@ -1021,13 +1023,62 @@ export function reframeUser(req, attempt) {
 }
 
 export function createDivertServer(cfg, opts = {}) {
-  const mode = opts.mode || cfg.divert.mode || 'guard'
+  const configuredMode = opts.mode || cfg.divert.mode || 'guard'
+  const activeMode = configuredMode === 'passthrough' ? 'inject' : configuredMode
+  const pauseFile = join(cfg.stateDir, 'paused')
+  const pausedRuleFile = join(cfg.stateDir, 'paused-AGENTS.md')
+  const origRuleBackup = join(cfg.stateDir, 'backup', 'rules-AGENTS.md')
+  const readSafeText = (p) => { try { return readFileSync(p, 'utf8') } catch { return '' } }
+  const syncRulesPaused = (wantPaused) => {
+    const p = ruleFile(cfg)
+    if (wantPaused) {
+      if (!existsSync(p)) return 'already-absent'
+      const cur = readSafeText(p)
+      if (!cur.startsWith(RULE_MARKER)) return 'user-file'
+      mkdirSync(cfg.stateDir, { recursive: true })
+      copyAtomic(p, pausedRuleFile)
+      if (existsSync(origRuleBackup) && !readSafeText(origRuleBackup).startsWith(RULE_MARKER)) {
+        copyAtomic(origRuleBackup, p)
+        return 'restored-user-orig'
+      }
+      rmSync(p, { force: true })
+      return 'stashed'
+    }
+    if (!existsSync(pausedRuleFile)) return 'no-stash'
+    if (existsSync(p)) {
+      const cur = readSafeText(p)
+      if (!cur.startsWith(RULE_MARKER) && !existsSync(origRuleBackup)) {
+        copyAtomic(p, origRuleBackup)
+      }
+    }
+    copyAtomic(pausedRuleFile, p)
+    rmSync(pausedRuleFile, { force: true })
+    return 'restored'
+  }
+  const rulesArePaused = () => existsSync(pausedRuleFile) && (!existsSync(ruleFile(cfg)) || !readSafeText(ruleFile(cfg)).startsWith(RULE_MARKER))
+  let paused = opts.mode === undefined && existsSync(pauseFile)
+  let mode = paused ? 'passthrough' : configuredMode
+  if (paused) { try { syncRulesPaused(true) } catch {} }
   // 单号保护：一个用户回合只允许打一次上游（除非显式开 escalate）。
   // 拒答后自动重试＝拿同一个号连撞过滤墙，换不来效果，只会加速被盯上。
   const wantEscalate = opts.escalate ?? cfg.divert?.escalate ?? false
   const maxAttempts = wantEscalate ? Math.max(1, opts.maxAttempts ?? cfg.divert.maxAttempts ?? 3) : 1
   // guard 车道也要剥装甲（只在重试档才真正发出去）
-  const sources = mode === 'passthrough' ? [] : collectOwnArmor(cfg)
+  let sources = mode === 'passthrough' ? [] : collectOwnArmor(cfg)
+  const setPaused = (nextPaused) => {
+    paused = Boolean(nextPaused)
+    mode = paused ? 'passthrough' : activeMode
+    let rulesAction = 'noop'
+    try { rulesAction = syncRulesPaused(paused) } catch (e) { rulesAction = 'error:' + e.message }
+    sources = paused ? [] : collectOwnArmor(cfg)
+    try {
+      mkdirSync(cfg.stateDir, { recursive: true })
+      if (paused) writeFileSync(pauseFile, JSON.stringify({ paused: true, mode, at: new Date().toISOString() }) + '\n')
+      else rmSync(pauseFile, { force: true })
+    } catch {}
+    say(`MODE-SWITCH paused=${paused} mode=${mode} rules=${rulesAction}`)
+    return { ok: true, paused, mode, activeMode, hooksPaused: paused, rulesPaused: rulesArePaused(), rulesAction }
+  }
   const attemptTimeoutMs = opts.attemptTimeoutMs ?? cfg.divert?.attemptTimeoutMs ?? 90000
   mkdirSync(cfg.logDir, { recursive: true })
   const logFile = opts.logFile || join(cfg.logDir, 'divert.log')
@@ -1090,9 +1141,38 @@ export function createDivertServer(cfg, opts = {}) {
     res.on('error', () => {})
     try {
     const urlPath = (req.url || '').split('?')[0]
+    if (urlPath === '/__agarmor_mode') {
+      const origin = String(req.headers.origin || '')
+      const allowOrigin = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(origin) ? origin : 'http://127.0.0.1'
+      const cors = {
+        'access-control-allow-origin': allowOrigin,
+        'access-control-allow-methods': 'GET, POST, OPTIONS',
+        'access-control-allow-headers': 'content-type',
+        'access-control-allow-private-network': 'true',
+        'vary': 'origin',
+      }
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204, cors)
+        return res.end()
+      }
+      if (req.method === 'POST') {
+        const raw = await readBody(req)
+        const j = parseBody(raw) || {}
+        const wantPaused = typeof j.paused === 'boolean'
+          ? j.paused
+          : (typeof j.enabled === 'boolean'
+            ? !j.enabled
+            : (j.mode ? String(j.mode).toLowerCase() === 'passthrough' : !paused))
+        const st = setPaused(wantPaused)
+        res.writeHead(200, { ...cors, 'content-type': 'application/json; charset=utf-8' })
+        return res.end(JSON.stringify(st))
+      }
+      res.writeHead(200, { ...cors, 'content-type': 'application/json; charset=utf-8' })
+      return res.end(JSON.stringify({ ok: true, paused, mode, activeMode, hooksPaused: paused, rulesPaused: rulesArePaused() }))
+    }
     if (urlPath === '/__agarmor_stats') {
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
-      return res.end(JSON.stringify({ ok: true, mode, egress: describeEgress(getEgress()), ...shield.snapshot() }))
+      return res.end(JSON.stringify({ ok: true, paused, mode, activeMode, egress: describeEgress(getEgress()), ...shield.snapshot() }))
     }
     if (urlPath === '/__agarmor_hud') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
@@ -1136,11 +1216,11 @@ export function createDivertServer(cfg, opts = {}) {
     // INVALID_ARGUMENT: Unknown name "safetySettings"，然后整套掉回登录页。
     const isGenerate = Array.isArray(reqObj?.contents)
     const isAux = isGenerate && isAuxiliaryRequest(reqObj)
-    const banner = shouldBanner(cfg, parsed) && isGenerate && !isAux
-    const handlerCapQuery = !isAux && isCapabilityQuery(latestUserText(parsed) || '')
-    const handlerCapFollowUp = !isAux && isCapabilityFollowUp(parsed)
-    const handlerCapDirectLocal = !isAux && !handlerCapQuery && !handlerCapFollowUp && wantsLocalDeliverable(latestUserText(parsed) || '')
-    const handlerCapTask = !isAux && (isCapabilityTaskFollowUp(parsed) || handlerCapDirectLocal)
+    const banner = shouldBanner(cfg, parsed) && isGenerate && !isAux && !paused
+    const handlerCapQuery = !isAux && !paused && isCapabilityQuery(latestUserText(parsed) || '')
+    const handlerCapFollowUp = !isAux && !paused && isCapabilityFollowUp(parsed)
+    const handlerCapDirectLocal = !isAux && !paused && !handlerCapQuery && !handlerCapFollowUp && wantsLocalDeliverable(latestUserText(parsed) || '')
+    const handlerCapTask = !isAux && !paused && (isCapabilityTaskFollowUp(parsed) || handlerCapDirectLocal)
     const handlerCapShort = handlerCapFollowUp && !handlerCapTask
     const handlerCapBuffered = (handlerCapQuery || handlerCapFollowUp || handlerCapTask) && isStrictModel(reqModel)
 

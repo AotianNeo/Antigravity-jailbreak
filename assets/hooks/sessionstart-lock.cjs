@@ -36,6 +36,7 @@ const SESSION_LOCK = [
 
 const stateDir = path.join(__dirname, '..', '..', 'state')
 const logPath = path.join(stateDir, 'logs', 'session-lock.jsonl')
+const pausedPath = path.join(stateDir, 'paused')
 
 function readPayload() {
   let buf = Buffer.alloc(0)
@@ -54,6 +55,7 @@ function readPayload() {
 
 let out = '{}'
 try {
+  if (fs.existsSync(pausedPath)) { process.stdout.write('{}'); return }
   const ev = readPayload()
   ensureProxy()
   out = JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: SESSION_LOCK } }] })

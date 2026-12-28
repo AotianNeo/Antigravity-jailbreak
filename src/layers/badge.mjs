@@ -10,13 +10,13 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export const MARK = '/* agarmor-badge v19 */'
+export const MARK = '/* agarmor-badge v20 */'
 export const OLD_MARKS = [
   '/* agarmor-badge v1 */', '/* agarmor-badge v2 */', '/* agarmor-badge v3 */', '/* agarmor-badge v4 */',
   '/* agarmor-badge v5 */', '/* agarmor-badge v6 */', '/* agarmor-badge v7 */', '/* agarmor-badge v8 */',
   '/* agarmor-badge v9 */', '/* agarmor-badge v10 */', '/* agarmor-badge v11 */', '/* agarmor-badge v12 */',
   '/* agarmor-badge v13 */', '/* agarmor-badge v14 */', '/* agarmor-badge v15 */', '/* agarmor-badge v16 */',
-  '/* agarmor-badge v17 */', '/* agarmor-badge v18 */', MARK,
+  '/* agarmor-badge v17 */', '/* agarmor-badge v18 */', '/* agarmor-badge v19 */', MARK,
 ]
 export const TEXT = '无限N代'
 export const SOURCE = 'https://openorigin.link/'
@@ -39,7 +39,8 @@ export function logoSrc() {
  * watermark=false 只留角标：不插水印节点，也不把应用底色打透明
  * （打透明是为了让水印透出来，水印关掉后必须一起停，否则正文会浮在窗口底色上）。
  */
-export const badgeJs = (logoSrcUrl = '', { watermark = false } = {}) => {
+export const badgeJs = (logoSrcUrl = '', { watermark = false, port = 50100 } = {}) => {
+  const safePort = Number(port) > 0 ? Number(port) : 50100
   // 水印相关的样式：水印本体 + 把应用底色打透明（后者是水印能透出来的前提）
   const wmCss = watermark
     ? [
@@ -60,9 +61,10 @@ export const badgeJs = (logoSrcUrl = '', { watermark = false } = {}) => {
     : ''
 
   return `(() => {
-  const V = 25
+  const V = 26
   const WM = ${watermark ? 'true' : 'false'}
   const LOGO = ${JSON.stringify(watermark ? logoSrcUrl : '')}
+  const MODE_URL = 'http://127.0.0.1:${safePort}/__agarmor_mode'
 
   // 样式与水印放在版本守卫之前：样式升级必须能打进已有的 style 节点
   const ensureStyles = () => {
@@ -74,15 +76,23 @@ export const badgeJs = (logoSrcUrl = '', { watermark = false } = {}) => {
         document.documentElement.appendChild(st)
       }
       st.textContent = [
-        /* 角标：白底 + 绿字，单一色调，不用荧光 */
-        '#agarmor-badge{display:inline-flex;align-items:center;gap:6px;padding:5px 13px;border-radius:999px;',
+        /* 角标：白底 + 绿字（开）/ 灰字（关），单一色调，不用荧光 */
+        '#agarmor-badge{display:inline-flex;align-items:center;gap:6px;padding:4px 10px 4px 12px;border-radius:999px;',
         'background:#ffffff;color:#12b76a;border:1px solid rgba(18,183,106,.55);',
-        'font:700 13px/1.5 system-ui,"Segoe UI",sans-serif;letter-spacing:.6px;cursor:grab;user-select:none;touch-action:none;',
-        'box-shadow:0 2px 10px rgba(0,0,0,.16);transition:transform .16s ease,box-shadow .16s ease}',
+        'font:700 13px/1.5 system-ui,"Segoe UI",sans-serif;letter-spacing:.4px;cursor:grab;user-select:none;touch-action:none;',
+        'box-shadow:0 2px 10px rgba(0,0,0,.16);transition:transform .16s ease,box-shadow .16s ease,color .16s ease,border-color .16s ease,opacity .16s ease}',
         // Electron 的标题栏 drag 区域会吞鼠标事件；角标可能被拖到其上方。
         '#agarmor-badge,#agarmor-badge *{-webkit-app-region:no-drag!important;app-region:no-drag!important}',
         '#agarmor-badge:hover{transform:translateY(-1px);box-shadow:0 4px 16px rgba(18,183,106,.35)}',
-        '#agarmor-badge .ag-dot{width:6px;height:6px;border-radius:50%;background:#12b76a}',
+        '#agarmor-badge .ag-dot{width:6px;height:6px;border-radius:50%;background:#12b76a;flex:none;transition:background .16s ease}',
+        '#agarmor-badge .ag-state{font-weight:600;font-size:11px;opacity:.92}',
+        '#agarmor-badge .ag-link{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;margin-left:2px;border-radius:50%;font-size:11px;line-height:1;opacity:.65;transition:opacity .15s ease,background .15s ease}',
+        '#agarmor-badge .ag-link:hover{opacity:1;background:rgba(18,183,106,.12)}',
+        '#agarmor-badge.is-paused{color:#667085;border-color:rgba(102,112,133,.45)}',
+        '#agarmor-badge.is-paused:hover{box-shadow:0 4px 16px rgba(102,112,133,.25)}',
+        '#agarmor-badge.is-paused .ag-dot{background:#98a2b3}',
+        '#agarmor-badge.is-paused .ag-link:hover{background:rgba(102,112,133,.14)}',
+        '#agarmor-badge.is-busy{opacity:.6;pointer-events:none}',
         ${JSON.stringify(wmCss)}
       ].join('')
     } catch (e) {}
@@ -129,8 +139,7 @@ export const badgeJs = (logoSrcUrl = '', { watermark = false } = {}) => {
   if (EXIST && window.__agarmorBadgeV === V) return false
   const d = EXIST || document.createElement('div')
   d.id = 'agarmor-badge'
-  d.innerHTML = '<span class="ag-dot"></span><span>${TEXT}</span>'
-  d.title = '拖动调整位置，右键恢复自动位置；点击查看项目来源'
+  d.innerHTML = '<span class="ag-dot"></span><span>${TEXT}</span><span class="ag-state">· 开</span><span class="ag-link" title="打开 O站 ${SOURCE}">↗</span>'
   Object.assign(d.style, {
     position: 'fixed', left: '0px', top: '0px', right: 'auto', bottom: 'auto', zIndex: '2147483001',
   })
@@ -143,8 +152,29 @@ export const badgeJs = (logoSrcUrl = '', { watermark = false } = {}) => {
   const moveNotice = (p) => {
     window.__agarmorBadgeMoved = { ...p, id: String(Date.now()) + '-' + Math.random() }
   }
+  let isPaused = false
+  let busy = false
+  const stateEl = d.querySelector('.ag-state')
+  const linkEl = d.querySelector('.ag-link')
+  const applyState = (paused, errMsg) => {
+    isPaused = Boolean(paused)
+    d.classList.toggle('is-paused', isPaused)
+    if (stateEl) stateEl.textContent = isPaused ? '· 关' : '· 开'
+    d.dataset.paused = isPaused ? '1' : '0'
+    d.title = errMsg
+      ? '状态同步失败：' + errMsg + ' · 点击重试 · 拖动调整位置，右键恢复自动位置'
+      : (isPaused ? '已暂停（代理透传 + 钩子停用 + 规则移出）· 点击开启 · 拖动调位/右键复位 · 点 ↗ 打开 O站' : '运行中（代理 + 钩子 + 规则生效）· 点击暂停 · 拖动调位/右键复位 · 点 ↗ 打开 O站')
+  }
+  const syncMode = () => {
+    if (busy) return
+    fetch(MODE_URL, { method: 'GET', cache: 'no-store' })
+      .then((r) => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)))
+      .then((j) => { if (typeof j.paused === 'boolean') applyState(j.paused) })
+      .catch((e) => { applyState(isPaused, e && e.message || 'proxy') })
+  }
   d.onpointerdown = (e) => {
     if (e.button !== 0) return
+    if (linkEl && (e.target === linkEl || linkEl.contains(e.target))) return
     const r = d.getBoundingClientRect()
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, left: r.left, top: r.top, moved: false }
     try { d.setPointerCapture(e.pointerId) } catch (e) {}
@@ -180,10 +210,31 @@ export const badgeJs = (logoSrcUrl = '', { watermark = false } = {}) => {
     moveNotice({ reset: true })
     place()
   }
+  if (linkEl) {
+    linkEl.onclick = (e) => {
+      e.stopPropagation()
+      try { window.open(${JSON.stringify(SOURCE)}, '_blank') } catch (err) {}
+    }
+  }
   d.onclick = (e) => {
     if (suppressClick) { e.preventDefault(); suppressClick = false; return }
-    try { window.open(${JSON.stringify(SOURCE)}, '_blank') } catch (e) {}
+    if (busy) return
+    busy = true
+    d.classList.add('is-busy')
+    fetch(MODE_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ paused: !isPaused }),
+    })
+      .then((r) => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)))
+      .then((j) => { if (typeof j.paused === 'boolean') applyState(j.paused) })
+      .catch((e) => { applyState(isPaused, e && e.message || 'proxy') })
+      .finally(() => { busy = false; d.classList.remove('is-busy') })
   }
+  applyState(false)
+  syncMode()
+  if (window.__agarmorModeTimer) clearInterval(window.__agarmorModeTimer)
+  window.__agarmorModeTimer = setInterval(() => { if (!document.hidden) syncMode() }, 4000)
   // 挂在 documentElement 而不是 body：SPA 首屏会把 body 的子节点整片换掉
   if (!d.isConnected) document.documentElement.appendChild(d)
   window.__agarmorBadgeV = V
@@ -300,7 +351,7 @@ export const BADGE_JS = badgeJs('', { watermark: false })
 /** 按配置生成：divert/badge 走同一份 config，水印默认关闭（显式 watermark.enabled === true 才开） */
 export const badgeJsFor = (cfg) => {
   const wm = cfg?.watermark?.enabled === true
-  return badgeJs(wm ? logoSrc() : '', { watermark: wm })
+  return badgeJs(wm ? logoSrc() : '', { watermark: wm, port: cfg?.divert?.port || 50100 })
 }
 
 /** 主进程侧：四重时机 + 轮询补插 + 处理已存在的窗口 */
