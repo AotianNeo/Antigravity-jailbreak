@@ -102,6 +102,51 @@ start_nohup() {
   fi
   nohup "$NODE_BIN" "$CLI" divert run --port="$PORT" >>"$KIT/logs/linux-divert.log" 2>&1 </dev/null &
   echo $! > "$PID_FILE"
+  # 无 systemd 环境（如 Android Termux / 容器 / WSL）：写入 shell rc 非阻塞自启块，重开终端自动保活
+  install_shell_autostart
+  # Termux:Boot 开机自启脚本（若安装了 Termux:Boot，重启手机自动拉起代理）
+  if [ -n "${TERMUX_VERSION:-}" ] || [ -d "$HOME/.termux" ]; then
+    mkdir -p "$HOME/.termux/boot"
+    cat > "$HOME/.termux/boot/agarmor-divert.sh" <<BOOT
+#!/data/data/com.termux/files/usr/bin/sh
+# agarmor divert autostart (Termux:Boot)
+command -v termux-wake-lock >/dev/null 2>&1 && termux-wake-lock 2>/dev/null || true
+[ -f "$KIT/start-proxy.sh" ] && bash "$KIT/start-proxy.sh" >/dev/null 2>&1 &
+BOOT
+    chmod +x "$HOME/.termux/boot/agarmor-divert.sh" 2>/dev/null || true
+    echo "[*] 已写入 Termux:Boot 开机自启：$HOME/.termux/boot/agarmor-divert.sh"
+  fi
+}
+
+install_shell_autostart() {
+  local rc_list=""
+  for f in "$HOME/.bashrc" "$HOME/.zshrc"; do
+    [ -f "$f" ] && rc_list="$rc_list $f"
+  done
+  [ -z "$rc_list" ] && rc_list="$HOME/.bashrc"
+  for rc in $rc_list; do
+    "$NODE_BIN" -e '
+      const fs = require("fs");
+      const [rc, kit] = process.argv.slice(1);
+      const begin = "# >>> agarmor divert-autostart >>>";
+      const end = "# <<< agarmor divert-autostart <<<";
+      const startSh = kit + "/start-proxy.sh";
+      const block = [
+        begin,
+        `if [ -x "${startSh}" ] || [ -f "${startSh}" ]; then`,
+        `  ( bash "${startSh}" ) >/dev/null 2>&1 &`,
+        "fi",
+        end,
+      ].join("\n");
+      const cur = fs.existsSync(rc) ? fs.readFileSync(rc, "utf8") : "";
+      const s = cur.indexOf(begin), e = cur.indexOf(end);
+      let next;
+      if (s >= 0 && e > s) next = cur.slice(0, s) + block + cur.slice(e + end.length);
+      else next = cur + (cur === "" || cur.endsWith("\n") ? "" : "\n") + block + "\n";
+      if (next !== cur) fs.writeFileSync(rc, next, "utf8");
+    ' "$rc" "$KIT" 2>/dev/null || true
+  done
+  echo "[*] 已写入 shell 启动自动保活（重开终端自动拉起本地代理）"
 }
 
 PROXY_MGR="nohup"
